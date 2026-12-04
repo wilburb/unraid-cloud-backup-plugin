@@ -120,3 +120,20 @@ One JSON object per line with `time`, `level` (lowercase), `msg`, `source`, and 
 
 $6.95 per TB-month, no minimum duration, free egress up to 3× average stored data ($0.01/GB beyond),
 upload and download transactions free.
+
+## Confirmed by the test suite (rclone current release, local and crypt remotes)
+
+`tests/run.bats` runs the real runner against an `alias` remote over a temp folder with `crypt`
+remotes on top.
+
+- `rclone config create <name> crypt remote=... password=... password2=... --obscure --non-interactive`
+  works as written above. It prints the new section, obscured passwords included, so send its output
+  to `/dev/null` in scripts.
+- An immutable conflict is logged twice at ERROR level: once for the file (with an `object` field) and
+  once in the closing "failed to copy" line (no `object`). Count only lines that name an object.
+- In a dry run, `Skipped copy as --dry-run is set` lines carry a numeric `size`.
+- `rclone rcat` through crypt accepts a stream of unknown length; the runner uses it for packed plans.
+- SIGTERM stops `rclone copy` promptly; the runner then records the run as interrupted.
+
+Still UNVERIFIED against real Google Cloud Storage: the `"google cloud storage"` remote type string in
+`config create`, `rcat` of a multi-GiB stream, and the create-only IAM roles.

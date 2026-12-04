@@ -174,3 +174,12 @@ name `CloudBackup`, page `Settings/CloudBackup`. It schedules rclone copy/move/s
 Drive, Dropbox, and Box, and bundles its own rclone binary. It has no storage-class or cost awareness
 and allows destructive modes. No id collision with this plugin, but we must not use `CloudBackup` as a
 page or folder name.
+
+## Confirmed on a real server (2026-12-04)
+
+- Install from the release `.plg` URL, the Settings entry under User Utilities, tabbed pages, and
+  jQuery POSTs to `include/Actions.php` all work as described above.
+- Settings on the flash drive survive an Unraid OS update and reboot; the plugin is reinstalled from
+  the flash drive at boot.
+- Not yet confirmed: `update_cron` picking up the generated cron file, the `notify` call, and the
+  `stopping_svcs` hook firing while a run is active.

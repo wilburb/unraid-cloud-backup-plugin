@@ -3,9 +3,9 @@
 ## Phases (see SPEC.md section 8)
 
 - [x] Phase 0: repo, tooling, research (`docs/unraid-notes.md`)
-- [x] Phase 1: scanner + estimator, CLI only (awaiting a run on a real server)
-- [ ] Phase 2: installable plugin with Estimate and Shares & Plans tabs (built; awaiting a test on a real server)
-- [ ] Phase 3: runner, schedule, guardrails
+- [x] Phase 1: scanner + estimator, CLI only
+- [x] Phase 2: installable plugin with Estimate and Shares & Plans tabs (release 2026.12.04, tested on Unraid)
+- [ ] Phase 3: runner, schedule, guardrails (built; awaiting a run against real buckets)
 - [ ] Phase 4: history, cloud footprint, help, polish
 
 ## Not in v1
@@ -17,3 +17,5 @@
 - Snapshot or versioned backups. That is restic/Backrest territory; this plugin is an add-only archive.
 - Automatic tarballing of finished subfolders inside a share (the packed plan mode covers whole folders).
 - Reading actual GCP billing data.
+- Compressing packed archives (they are plain tar for now).
+- Keeping the last scan across reboots (it lives in RAM, so the tables are empty until the next scan).
