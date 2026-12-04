@@ -1,0 +1,6 @@
+local/
+*.txz
+.terraform/
+*.tfstate*
+*.tfvars
+/dist/

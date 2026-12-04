@@ -1,0 +1,39 @@
+variable "project_id" {
+  description = "GCP project that will own the buckets."
+  type        = string
+}
+
+variable "region" {
+  description = "Bucket location. Regional buckets are cheapest; pricing defaults assume us-central1."
+  type        = string
+  default     = "us-central1"
+}
+
+variable "name_prefix" {
+  description = "Prefix for bucket names. A random suffix is appended because bucket names are global."
+  type        = string
+  default     = "unraid-cloud-backup"
+}
+
+variable "rolling_delete_age_days" {
+  description = "Objects in the rolling bucket are deleted at this age. Must be at least 30 (the Nearline minimum) and greater than the plugin's max-age setting."
+  type        = number
+  default     = 35
+
+  validation {
+    condition     = var.rolling_delete_age_days >= 30
+    error_message = "Deleting Nearline objects before 30 days incurs early-deletion charges."
+  }
+}
+
+variable "billing_account" {
+  description = "Optional billing account ID. When set, a monthly budget alert is created."
+  type        = string
+  default     = ""
+}
+
+variable "budget_amount_usd" {
+  description = "Monthly budget for the alert, in USD."
+  type        = number
+  default     = 10
+}

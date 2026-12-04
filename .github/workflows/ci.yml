@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck bats php-cli libxml2-utils
+
+      - name: Lint (shellcheck, php -l, xmllint)
+        run: bash tests/lint.sh
+
+      - name: Shell tests
+        run: bats tests
+
+      - name: PHP tests
+        run: |
+          shopt -s nullglob
+          for t in tests/*Test.php; do php "$t"; done
+
+      - name: Package builds
+        run: |
+          build/mkpkg.sh 0000.00.00
+          tar -tJvf dist/*.txz | head -50
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=terraform fmt -check -diff
+      - run: terraform -chdir=terraform init -backend=false -input=false
+      - run: terraform -chdir=terraform validate
