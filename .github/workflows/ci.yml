@@ -17,7 +17,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck bats php-cli libxml2-utils
+          sudo apt-get install -y -qq shellcheck bats php-cli libxml2-utils jq
 
       - name: Lint (shellcheck, php -l, xmllint)
         run: bash tests/lint.sh

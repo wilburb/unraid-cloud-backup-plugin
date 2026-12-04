@@ -1,0 +1,30 @@
+#!/bin/bash
+# Scan the shares and print the cost estimate table.
+# Usage: cloud-backup-estimate [--no-scan] [scan.sh options] [share ...]
+#        cloud-backup-estimate --help
+# shellcheck source-path=SCRIPTDIR
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+
+SCAN_FILE="$CB_TMP_DIR/scan-latest.json"
+
+if [[ "${1-}" == "--no-scan" ]]; then
+  shift
+  [[ -r "$SCAN_FILE" ]] || cb_die "no previous scan at $SCAN_FILE"
+else
+  for arg in "$@"; do
+    if [[ "$arg" == "-h" || "$arg" == "--help" ]]; then
+      "$SCRIPT_DIR/scan.sh" --help
+      printf '\ncloud-backup-estimate also accepts --no-scan (first) to reuse the last scan.\n'
+      exit 0
+    fi
+  done
+  echo "Scanning shares (this reads every folder and will spin up disks)..." >&2
+  "$SCRIPT_DIR/scan.sh" --output "$SCAN_FILE" "$@"
+fi
+
+command -v php >/dev/null 2>&1 || cb_die "php not found"
+php "$SCRIPT_DIR/estimate.php" "$SCAN_FILE"

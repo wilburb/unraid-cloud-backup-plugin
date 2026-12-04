@@ -3,8 +3,9 @@
 # shellcheck shell=bash disable=SC2034
 
 PLUGIN="unraid-cloud-backup-plugin"
-# Overridable so tests can point everything at a temp dir.
-CB_PLUGIN_DIR="${CB_PLUGIN_DIR:-/usr/local/emhttp/plugins/$PLUGIN}"
+# Everything is overridable so tests can point at a temp dir, and so the
+# scripts work when run from a plain checkout (not only when installed).
+CB_PLUGIN_DIR="${CB_PLUGIN_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 CB_CONFIG_DIR="${CB_CONFIG_DIR:-/boot/config/plugins/$PLUGIN}"
 CB_TMP_DIR="${CB_TMP_DIR:-/tmp/$PLUGIN}"
 CB_USER_ROOT="${CB_USER_ROOT:-/mnt/user}"
@@ -34,4 +35,22 @@ cb_share_path() {
     return 1
   fi
   printf '%s/%s\n' "$CB_USER_ROOT" "$name"
+}
+
+# Escape a string for use inside JSON double quotes. Fails on control
+# characters other than tab, which a share name should never contain.
+cb_json_escape() {
+  local s="${1-}"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\t'/\\t}"
+  if [[ "$s" == *[[:cntrl:]]* ]]; then
+    return 1
+  fi
+  printf '%s' "$s"
+}
+
+# Seconds since the epoch as an ISO 8601 UTC timestamp.
+cb_iso_time() {
+  date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ
 }
