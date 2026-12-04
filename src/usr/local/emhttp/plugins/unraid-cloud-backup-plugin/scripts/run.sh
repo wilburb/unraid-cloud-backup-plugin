@@ -61,7 +61,9 @@ fi
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 START="$(date +%s)"
 STATE="$CB_TMP_DIR/run.state"
-RESULTS="$CB_TMP_DIR/run-$TS.results"
+# Two runs can start within one second, so file names also carry the process id.
+RUN_ID="$TS-$$"
+RESULTS="$CB_TMP_DIR/run-$RUN_ID.results"
 TOTAL=0
 CHILD=""
 STOP=0
@@ -159,8 +161,8 @@ if [[ -z "$RCLONE_CONFIG" || ! -r "$RCLONE_CONFIG" ]]; then
   finish failed "The rclone config file was not found. Set its path on the Remotes and Schedule tab."
 fi
 
-if ! jobs_out="$("$PHP" "$SCRIPT_DIR/runner.php" jobs --dir "$CB_TMP_DIR" "${PLAN_ARGS[@]}" "${SHARE_ARGS[@]}" 2>"$CB_TMP_DIR/run-$TS.err")"; then
-  finish failed "$(head -n 1 "$CB_TMP_DIR/run-$TS.err")"
+if ! jobs_out="$("$PHP" "$SCRIPT_DIR/runner.php" jobs --dir "$CB_TMP_DIR" "${PLAN_ARGS[@]}" "${SHARE_ARGS[@]}" 2>"$CB_TMP_DIR/run-$RUN_ID.err")"; then
+  finish failed "$(head -n 1 "$CB_TMP_DIR/run-$RUN_ID.err")"
 fi
 jobs=()
 if [[ -n "$jobs_out" ]]; then
@@ -223,7 +225,7 @@ for job in "${jobs[@]}"; do
   if ((STOP)); then break; fi
   IFS=$'\t' read -r plan mode remote immutable max_age excludes share <<<"$job"
   n=$((n + 1))
-  log="$CB_TMP_DIR/run-$TS.$n.log"
+  log="$CB_TMP_DIR/run-$RUN_ID.$n.log"
   rc=0
   bytes=0
   note="-"

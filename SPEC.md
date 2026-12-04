@@ -321,7 +321,7 @@ Where this differs from the text above, this is what the code does:
   per plan that has a remote: `run.sh --wait --plan <id>`. `--wait` queues behind a running job.
 - Only shares with a **saved** plan are uploaded. A suggested plan is never acted on.
 - `run.sh` leaves JSON to `scripts/runner.php` (job list, log parsing, history), so it needs no `jq`.
-- One rclone log per share: `/tmp/unraid-cloud-backup-plugin/run-<timestamp>.<n>.log`, kept a week.
+- One rclone log per share: `/tmp/unraid-cloud-backup-plugin/run-<timestamp>-<pid>.<n>.log`, kept a week.
 - Packed plans stream `tar` into `rclone rcat <remote>:_packed/<share>/<share>-<timestamp>.tar`
   (uncompressed). A packed dry run reports the folder size without reading the remote.
 - Run status is `ok`, `warning` (conflicts, or some shares failed), `failed` (pre-flight or every
