@@ -39,7 +39,10 @@ setup() {
   printf 'mdState="STOPPED"\n' > "$CB_VAR_INI"
   run cb_array_started
   [ "$status" -ne 0 ]
-  printf 'mdState="STARTED"\n' > "$CB_VAR_INI"
+  printf 'mdState="STARTED"\nfsState="Starting"\n' > "$CB_VAR_INI"
+  run cb_array_started
+  [ "$status" -ne 0 ]
+  printf 'mdState="STARTED"\nfsState="Started"\n' > "$CB_VAR_INI"
   run cb_array_started
   [ "$status" -eq 0 ]
 }

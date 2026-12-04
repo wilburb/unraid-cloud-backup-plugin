@@ -55,7 +55,7 @@ reference repos.
   rare (config saves, one history line per run). **Never** write logs or scan output there on every run.
 - A `.plg` is an XML file with a `<!DOCTYPE PLUGIN [ <!ENTITY ...> ]>` header and a
   `<PLUGIN name= author= version= pluginURL= min= support= icon= launch=>` root.
-  It contains `<CHANGES>`, `<FILE Name=... Run=...>` blocks (with `<URL>`+`<MD5>` for
+  It contains `<CHANGES>`, `<FILE Name=... Run=...>` blocks (with `<URL>`+`<SHA256>` for
   downloads or `<INLINE>` for inline content), and a `Method="remove"` block for uninstall.
 - Plugin payloads are usually shipped as a Slackware-style `.txz` (a tar.xz whose paths are
   relative to `/`, owned by root) and installed with `upgradepkg --install-new`.
@@ -67,15 +67,17 @@ reference repos.
 - Cron: plugins drop a `*.cron` file in `/boot/config/plugins/<name>/` and call `update_cron`,
   which merges them into root's crontab.
 - Notifications: `/usr/local/emhttp/webGui/scripts/notify -e "Cloud Backup" -s "<subject>" -d "<desc>" -i "normal|warning|alert"`.
-- Array state: `/var/local/emhttp/var.ini` has `mdState="STARTED"` when the array is up.
+- Array state: `/var/local/emhttp/var.ini` has `mdState="STARTED"` and `fsState="Started"` when the array is up and mounted.
   Arrays that are **encrypted** do not auto-start, so jobs **must** check this and skip
   (with a notification) when the array is stopped.
 - Event hooks: plugins can ship scripts under `/usr/local/emhttp/plugins/<name>/event/<event_name>`
   (for example `stopping_svcs`, `unmounting_disks`) that run on array events. Use one to stop any
   running job cleanly before the array stops. Verify the event names.
-- **rclone:** Unraid 7.3+ ships rclone built in. Older systems use the community "rclone" plugin by
-  Waseh. Detect it with `command -v rclone` and find the config path with `rclone config file`.
-  Do not hard-code a path.
+- **rclone:** Unraid 7.2.0+ ships rclone built in, and from 7.3.0 its config persists at
+  `/boot/config/rclone/root/rclone.conf`. Older systems use the community "rclone" plugin by Waseh,
+  whose `rclone` is a wrapper using `/boot/config/plugins/rclone/.rclone.conf`. Detect the binary with
+  `command -v rclone`, detect the config once with `rclone config file`, store that path as a
+  setting, and pass `--config` on every call. Do not hard-code a path.
 - `/mnt/user/<share>` is the merged view of cache and array. Scan and upload from there only,
   never from `/mnt/diskN` (that double-counts files).
 - Plugin version strings follow Unraid convention: `YYYY.MM.DD` (append `a`, `b`… for same-day releases).
@@ -92,7 +94,7 @@ scattered through the code.
 | COLDLINE | 0.004            | 90 days      | 0.020            | 0.02           |
 | ARCHIVE  | 0.0012           | 365 days     | 0.050            | 0.05           |
 
-- Ingress (upload bandwidth) is free. Egress to the internet is about $0.12/GB for the first TB per month, then about $0.11.
+- Ingress (upload bandwidth) is free. Egress to the internet is $0.12/GiB up to 10 TiB per month, then $0.11.
 - Archive data can be read immediately (no thaw delay like AWS Glacier).
 - Bucket **soft delete** (default 7 days) bills deleted objects. Turn it off on these buckets.
 - Reference comparison tier for the estimator: **Backblaze B2** at $6.95/TB-month, no minimum duration,
@@ -252,6 +254,8 @@ Hard rules (enforce them in code and in tests):
 - `--immutable` on archive shares (opt-in per share, default **on** for archive) makes rclone
   **fail** instead of overwriting a changed file. Overwrites in Archive are early-deletion
   charges. Surface these failures in the run summary as "N changed files not uploaded (immutable)".
+  Through crypt, "changed" means size or modification time differs, so a file that was only touched
+  also counts. rclone exits with code 6 when these are the only errors.
 - Pre-flight checks, aborting with a notification if any fail:
   1. Array is `STARTED`.
   2. rclone is present and each configured remote resolves.
@@ -308,15 +312,15 @@ unraid-cloud-backup-plugin/
 ├── README.md                     ← user-facing install/usage
 ├── ROADMAP.md
 ├── plugin/
-│   └── unraid-cloud-backup-plugin.plg             ← installer; version + MD5 filled by CI
+│   └── unraid-cloud-backup-plugin.plg             ← installer; version + SHA256 filled by CI
 ├── src/                          ← mirrors the target filesystem; packaged into the .txz
 │   └── usr/local/emhttp/plugins/unraid-cloud-backup-plugin/
-│       ├── CloudBackup.page        ← parent (xmenu, tabs)
-│       ├── CloudBackupEstimate.page
-│       ├── CloudBackupShares.page
-│       ├── CloudBackupSchedule.page
-│       ├── CloudBackupHistory.page
-│       ├── CloudBackupHelp.page
+│       ├── UCB.page        ← parent (xmenu, tabs)
+│       ├── UCB.Estimate.page
+│       ├── UCB.Shares.page
+│       ├── UCB.Schedule.page
+│       ├── UCB.History.page
+│       ├── UCB.Help.page
 │       ├── include/
 │       │   ├── Config.php        ← read/write cfg files, defaults
 │       │   ├── Estimate.php      ← pure cost math (unit-tested)
@@ -328,10 +332,10 @@ unraid-cloud-backup-plugin/
 │       │   └── run.sh
 │       ├── event/
 │       │   └── stopping_svcs
-│       ├── default.cfg / default-pricing.cfg
+│       ├── default.cfg / default-pricing.cfg   ← merged under /boot/config/plugins/<id>/<id>.cfg by parse_plugin_cfg()
 │       └── images/unraid-cloud-backup-plugin.png
 ├── build/
-│   └── mkpkg.sh                  ← builds unraid-cloud-backup-plugin-<ver>.txz with root:root ownership
+│   └── mkpkg.sh                  ← builds unraid-cloud-backup-plugin-<ver>-noarch-1.txz with root:root ownership
 ├── terraform/
 │   ├── main.tf                   ← buckets, SA, IAM, optional budget
 │   ├── variables.tf
@@ -344,13 +348,13 @@ unraid-cloud-backup-plugin/
 │   └── EstimateTest.php
 └── .github/workflows/
     ├── ci.yml                    ← shellcheck, bats, php -l, phpunit (or plain php asserts)
-    └── release.yml               ← on tag: build txz, md5, patch .plg, attach to release
+    └── release.yml               ← on tag: build txz, sha256, patch .plg, attach to release
 ```
 
-Packaging: `tar --owner=0 --group=0 -C src -cJf unraid-cloud-backup-plugin-$VER.txz .`. Confirm this installs
+Packaging: `tar --owner=0 --group=0 -C src -cJf unraid-cloud-backup-plugin-$VER-noarch-1.txz .`. Confirm this installs
 cleanly with `upgradepkg --install-new` on Unraid; if not, mirror how reference plugins build.
 
-The `.plg` downloads the `.txz` from the GitHub release URL, checks the MD5, installs it, creates
+The `.plg` downloads the `.txz` from the GitHub release URL, checks the SHA256, installs it, creates
 `/boot/config/plugins/unraid-cloud-backup-plugin/` with default configs if missing, runs `update_cron`, and on
 remove deletes the cron file, runs `update_cron`, and removes the package (leaving user config on
 flash unless the user deletes it).
@@ -401,6 +405,7 @@ resource "google_service_account" "uploader" {
 }
 
 # objectAdmin is needed because rclone may overwrite (rolling) and list.
+# The real terraform/main.tf adds var.archive_create_only (see hardening note below).
 resource "google_storage_bucket_iam_member" "archive_rw" {
   bucket = google_storage_bucket.archive.name
   role   = "roles/storage.objectAdmin"
@@ -429,22 +434,25 @@ mkdir -p /boot/config/plugins/unraid-cloud-backup-plugin/keys
 #    copy sa.json there
 
 # 2. Underlying GCS remotes
-rclone config create gcs-archive gcs \
-  service_account_file /boot/config/plugins/unraid-cloud-backup-plugin/keys/sa.json \
-  bucket_policy_only true
-rclone config create gcs-rolling gcs \
-  service_account_file /boot/config/plugins/unraid-cloud-backup-plugin/keys/sa.json \
-  bucket_policy_only true
+rclone config create gcs-archive "google cloud storage" \
+  service_account_file=/boot/config/plugins/unraid-cloud-backup-plugin/keys/sa.json \
+  bucket_policy_only=true no_check_bucket=true --non-interactive
+rclone config create gcs-rolling "google cloud storage" \
+  service_account_file=/boot/config/plugins/unraid-cloud-backup-plugin/keys/sa.json \
+  bucket_policy_only=true no_check_bucket=true --non-interactive
 
-# 3. Crypt remotes on top (rclone prompts for passwords; SAVE THEM in a password manager)
-rclone config create backup-archive crypt remote gcs-archive:<archive-bucket-name> \
-  filename_encryption standard directory_name_encryption true
-rclone config create backup-rolling crypt remote gcs-rolling:<rolling-bucket-name> \
-  filename_encryption standard directory_name_encryption true
+# 3. Crypt remotes on top. SAVE BOTH PASSWORDS in a password manager.
+#    --obscure forces rclone to obscure the values it is given.
+rclone config create backup-archive crypt remote=gcs-archive:<archive-bucket-name> \
+  filename_encryption=standard directory_name_encryption=true \
+  password="$PASSWORD" password2="$SALT" --obscure --non-interactive
+rclone config create backup-rolling crypt remote=gcs-rolling:<rolling-bucket-name> \
+  filename_encryption=standard directory_name_encryption=true \
+  password="$PASSWORD" password2="$SALT" --obscure --non-interactive
 ```
 
-(Have Claude Code confirm the exact `rclone config create` syntax for crypt passwords;
-`--obscure` / interactive prompts may be needed.)
+Passwords passed this way are briefly visible in `ps`; interactive `rclone config` avoids that.
+Syntax is from the rclone docs (see `docs/rclone-gcs-notes.md`) and still needs one real run to confirm.
 
 ---
 

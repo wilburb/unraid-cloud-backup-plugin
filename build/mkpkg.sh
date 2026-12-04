@@ -25,7 +25,7 @@ PLUGDIR="$STAGE/usr/local/emhttp/plugins/$PLUGIN"
 find "$PLUGDIR/scripts" "$PLUGDIR/event" -type f ! -name '.gitkeep' -exec chmod 755 {} +
 find "$STAGE" -name '.gitkeep' -delete
 
-PKG="$OUT/$PLUGIN-$VERSION.txz"
+PKG="$OUT/$PLUGIN-$VERSION-noarch-1.txz"
 tar --force-local --owner=0 --group=0 --numeric-owner -C "$STAGE" -cJf "$PKG" .
-md5sum < "$PKG" | cut -d' ' -f1 > "$PKG.md5"
+sha256sum < "$PKG" | cut -d' ' -f1 > "$PKG.sha256"
 echo "$PKG"

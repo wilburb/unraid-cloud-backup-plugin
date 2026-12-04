@@ -1,9 +1,10 @@
 # Working rules
 
 Plugin id: `unraid-cloud-backup-plugin` (repo name, `.plg` name, flash folder, emhttp folder).
-Display name: "Cloud Backup". Page files are prefixed `CloudBackup`.
+Display name: "Cloud Backup". Page files are `UCB.page` and `UCB.<Tab>.page` (page names are global
+across plugins and `CloudBackup` is taken by an older plugin).
 
-- Read `SPEC.md` and `docs/unraid-notes.md` before starting a phase. Stop at the end of each phase
+- Read `SPEC.md`, `docs/unraid-notes.md`, and `docs/rclone-gcs-notes.md` before starting a phase. Stop at the end of each phase
   so the maintainer can test on a real server.
 - Treat Unraid conventions as **unverified until confirmed in reference plugin source**. When the
   spec and real plugin source disagree, follow the source, update the spec, and record the

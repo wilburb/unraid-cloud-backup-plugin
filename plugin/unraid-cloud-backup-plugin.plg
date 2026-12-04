@@ -1,0 +1,62 @@
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN [
+<!ENTITY name      "unraid-cloud-backup-plugin">
+<!ENTITY author    "wilburb">
+<!ENTITY version   "0000.00.00">
+<!ENTITY sha256    "0000000000000000000000000000000000000000000000000000000000000000">
+<!ENTITY github    "wilburb/unraid-cloud-backup-plugin">
+<!ENTITY launch    "Settings/UCB">
+<!ENTITY package   "&name;-&version;-noarch-1.txz">
+<!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
+<!ENTITY flashdir  "/boot/config/plugins/&name;">
+<!ENTITY pluginURL "https://raw.githubusercontent.com/&github;/main/plugin/&name;.plg">
+]>
+
+<PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;"
+        pluginURL="&pluginURL;" icon="cloud-upload" min="7.0.0"
+        support="https://github.com/&github;/issues">
+
+<CHANGES>
+###0000.00.00
+- Development skeleton. Not yet released.
+</CHANGES>
+
+<!-- The package. version and sha256 above are filled in by .github/workflows/release.yml. -->
+<FILE Name="&flashdir;/&package;">
+<URL>https://github.com/&github;/releases/download/&version;/&package;</URL>
+<SHA256>&sha256;</SHA256>
+</FILE>
+
+<!-- Install. User settings on the flash drive are never overwritten. -->
+<FILE Run="/bin/bash">
+<INLINE>
+upgradepkg --install-new "&flashdir;/&package;" || exit 1
+rm -f $(ls &flashdir;/&name;-*.txz 2>/dev/null | grep -v '&version;')
+mkdir -p "&flashdir;"
+/usr/local/sbin/update_cron
+echo ""
+echo "-----------------------------------------------------------"
+echo " &name; &version; installed."
+echo "-----------------------------------------------------------"
+echo ""
+</INLINE>
+</FILE>
+
+<!-- Remove. Settings, history, and keys in &flashdir; are left in place. -->
+<FILE Run="/bin/bash" Method="remove">
+<INLINE>
+rm -f &flashdir;/*.cron
+/usr/local/sbin/update_cron
+removepkg "&name;"
+rm -rf "&plugdir;"
+rm -f &flashdir;/&name;-*.txz
+rm -rf "/tmp/&name;"
+echo ""
+echo "-----------------------------------------------------------"
+echo " &name; removed. Settings were kept in &flashdir;"
+echo "-----------------------------------------------------------"
+echo ""
+</INLINE>
+</FILE>
+
+</PLUGIN>

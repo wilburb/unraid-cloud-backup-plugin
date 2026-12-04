@@ -75,12 +75,22 @@ resource "google_service_account" "uploader" {
   project      = var.project_id
 }
 
-# objectAdmin lets rclone list, create, and overwrite. See docs/unraid-notes.md
-# for the create-only hardening option on the archive bucket.
-resource "google_storage_bucket_iam_member" "archive_rw" {
-  bucket = google_storage_bucket.archive.name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.uploader.email}"
+# objectAdmin lets rclone list, create, and overwrite. With archive_create_only
+# the uploader can list, read, and add objects but cannot overwrite or delete
+# them, so a compromised server cannot destroy the archive. See
+# docs/rclone-gcs-notes.md ("GCS permissions") before turning it on.
+locals {
+  archive_roles = var.archive_create_only ? [
+    "roles/storage.objectCreator",
+    "roles/storage.objectViewer",
+  ] : ["roles/storage.objectAdmin"]
+}
+
+resource "google_storage_bucket_iam_member" "archive" {
+  for_each = toset(local.archive_roles)
+  bucket   = google_storage_bucket.archive.name
+  role     = each.value
+  member   = "serviceAccount:${google_service_account.uploader.email}"
 }
 
 resource "google_storage_bucket_iam_member" "rolling_rw" {

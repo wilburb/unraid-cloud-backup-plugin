@@ -37,3 +37,9 @@ variable "budget_amount_usd" {
   type        = number
   default     = 10
 }
+
+variable "archive_create_only" {
+  description = "Grant the uploader create and read only on the archive bucket (no overwrite, no delete). Requires the immutable option on every archive share. Not yet confirmed end to end with rclone."
+  type        = bool
+  default     = false
+}

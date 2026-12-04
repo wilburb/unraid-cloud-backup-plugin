@@ -19,9 +19,11 @@ cb_die() {
   exit 1
 }
 
-# True when the array is started (shares under /mnt/user are available).
+# True when the array is started and its filesystems are mounted
+# (shares under /mnt/user are available).
 cb_array_started() {
-  [[ -r "$CB_VAR_INI" ]] && grep -q '^mdState="STARTED"' "$CB_VAR_INI"
+  [[ -r "$CB_VAR_INI" ]] || return 1
+  grep -q '^mdState="STARTED"' "$CB_VAR_INI" && grep -q '^fsState="Started"' "$CB_VAR_INI"
 }
 
 # Resolve a share name to its path. Refuses empty names and anything that
