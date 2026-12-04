@@ -1,5 +1,6 @@
 *.tfstate*
 *.tfvars
 .terraform/
+/terraform/backend.tf
 /dist/
 /local/

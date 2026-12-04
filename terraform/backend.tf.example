@@ -1,0 +1,10 @@
+# Optional: keep Terraform state in a Cloud Storage bucket instead of a local file.
+# Copy this file to backend.tf (which git ignores), fill in your bucket, and run
+# `terraform init`. The bucket must already exist. If several projects share one
+# state bucket, give each its own prefix or they will overwrite each other's state.
+terraform {
+  backend "gcs" {
+    bucket = "YOUR-STATE-BUCKET"
+    prefix = "unraid-cloud-backup/state"
+  }
+}
