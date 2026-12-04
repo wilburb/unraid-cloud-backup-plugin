@@ -3,7 +3,7 @@
 ## Phases (see SPEC.md section 8)
 
 - [x] Phase 0: repo, tooling, research (`docs/unraid-notes.md`)
-- [ ] Phase 1: scanner + estimator, CLI only
+- [x] Phase 1: scanner + estimator, CLI only (awaiting a run on a real server)
 - [ ] Phase 2: installable plugin with Estimate and Shares & Tiers tabs
 - [ ] Phase 3: runner, schedule, guardrails
 - [ ] Phase 4: history, cloud footprint, help, polish
