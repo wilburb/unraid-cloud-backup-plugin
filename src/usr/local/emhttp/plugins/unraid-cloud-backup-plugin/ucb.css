@@ -19,8 +19,9 @@
 .ucb .ucb-note { max-width: 70em; opacity: .85; white-space: normal; line-height: 1.5; }
 .ucb .ucb-note li { margin: .3em 0; }
 .ucb select, .ucb input[type=text], .ucb input[type=number], .ucb textarea { margin: 0; min-width: 0; max-width: none; }
-.ucb td select { width: auto; }
-.ucb textarea { width: 16em; resize: vertical; font-family: monospace; }
+.ucb td select { width: auto; padding-right: 24px; }
+.ucb td input[type=button] { margin: 0; }
+.ucb textarea { width: 16em; height: auto; min-height: 0; padding: 4px 8px; line-height: 1.4; resize: vertical; font-family: monospace; }
 .ucb input.ucb-id { width: 9em; font-family: monospace; }
 .ucb input.ucb-days { width: 5em; }
 .ucb input.ucb-cron { width: 8em; margin-left: 6px; font-family: monospace; }
