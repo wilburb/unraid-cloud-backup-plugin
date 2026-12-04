@@ -14,6 +14,18 @@ final class UcbConfig
 
     public const DEFAULT_SCAN_EXCLUDES = 'appdata system domains isos';
 
+    /** Preset schedules run at 02:00: every day, on Sundays, or on the 1st. */
+    public const PRESET_CRON = ['daily' => '0 2 * * *', 'weekly' => '0 2 * * 0', 'monthly' => '0 2 1 * *'];
+
+    public const SETTING_DEFAULTS = [
+        'scan_excludes' => self::DEFAULT_SCAN_EXCLUDES,
+        'rclone_config' => '',
+        'bwlimit' => '',
+        'transfers' => 8,
+        'checkers' => 16,
+        'schedules_enabled' => false,
+    ];
+
     private const RATE_KEYS = ['storage_gib_month', 'min_days', 'class_a_per_1k', 'retrieval_gib', 'egress_gib'];
 
     public static function pluginDir(): string
@@ -288,21 +300,123 @@ final class UcbConfig
     {
         $saved = self::readJson(self::configDir() . '/settings.json');
         $saved = is_array($saved) ? $saved : [];
-        return [
-            'scan_excludes' => array_key_exists('scan_excludes', $saved)
-                ? self::cleanScanExcludes($saved['scan_excludes'])
-                : self::DEFAULT_SCAN_EXCLUDES,
-        ];
+        $out = self::SETTING_DEFAULTS;
+        if (array_key_exists('scan_excludes', $saved)) {
+            $out['scan_excludes'] = self::cleanScanExcludes($saved['scan_excludes']);
+        }
+        try {
+            $out = self::normalizeRunSettings($saved, $out);
+        } catch (InvalidArgumentException $e) {
+            // A hand-edited file with a bad value: keep the defaults for the run settings.
+        }
+        return $out;
     }
 
+    /**
+     * Validate the settings that shape a backup run. Keys absent from $in keep
+     * their value from $base.
+     *
+     * @throws InvalidArgumentException with a message fit to show the user
+     */
+    public static function normalizeRunSettings(array $in, array $base): array
+    {
+        $out = $base;
+        if (array_key_exists('rclone_config', $in)) {
+            $path = trim((string)$in['rclone_config']);
+            if ($path !== '' && (!str_starts_with($path, '/') || strlen($path) > 400 || preg_match('/[\x00-\x1f]/', $path))) {
+                throw new InvalidArgumentException('The rclone config file must be a full path starting with "/", or empty to detect it.');
+            }
+            $out['rclone_config'] = $path;
+        }
+        if (array_key_exists('bwlimit', $in)) {
+            $limit = trim((string)$in['bwlimit']);
+            // A rate ("10M"), an up:down pair, "off", or a timetable ("08:00,20M 23:00,off").
+            if (!preg_match('/^[0-9A-Za-z:,. -]{0,200}$/', $limit) || str_starts_with($limit, '-')) {
+                throw new InvalidArgumentException('The bandwidth limit may only contain rates such as "10M" or a timetable such as "08:00,20M 23:00,off".');
+            }
+            $out['bwlimit'] = $limit;
+        }
+        foreach (['transfers' => 64, 'checkers' => 128] as $key => $max) {
+            if (array_key_exists($key, $in)) {
+                $raw = $in[$key];
+                if (!is_numeric($raw) || (int)$raw != $raw || (int)$raw < 1 || (int)$raw > $max) {
+                    throw new InvalidArgumentException("The number of $key must be between 1 and $max.");
+                }
+                $out[$key] = (int)$raw;
+            }
+        }
+        if (array_key_exists('schedules_enabled', $in)) {
+            $out['schedules_enabled'] = filter_var($in['schedules_enabled'], FILTER_VALIDATE_BOOLEAN);
+        }
+        return $out;
+    }
+
+    /** @throws InvalidArgumentException */
     public static function saveSettings(array $in): array
     {
         $settings = self::settings();
         if (array_key_exists('scan_excludes', $in)) {
             $settings['scan_excludes'] = self::cleanScanExcludes($in['scan_excludes']);
         }
+        $settings = self::normalizeRunSettings($in, $settings);
         self::writeJson(self::configDir() . '/settings.json', $settings);
         return $settings;
+    }
+
+    // --- schedule ----------------------------------------------------------
+
+    /** The cron expression a plan runs on. */
+    public static function planCron(array $plan): string
+    {
+        return $plan['schedule'] === 'custom' ? $plan['cron'] : self::PRESET_CRON[$plan['schedule']];
+    }
+
+    /**
+     * Contents of the plugin's cron file: one line per plan that has a remote.
+     * Empty when schedules are switched off or nothing is ready to run.
+     */
+    public static function cronText(array $plans, array $settings): string
+    {
+        if (empty($settings['schedules_enabled'])) {
+            return '';
+        }
+        $run = self::pluginDir() . '/scripts/run.sh';
+        $lines = [];
+        foreach ($plans as $id => $plan) {
+            if ($plan['remote'] === '') {
+                continue;
+            }
+            $lines[] = self::planCron($plan) . ' ' . escapeshellarg($run) . ' --wait --plan ' . escapeshellarg((string)$id) . ' >/dev/null 2>&1';
+        }
+        if ($lines === []) {
+            return '';
+        }
+        return "# Generated by the Cloud Backup plugin. Edits are overwritten.\n" . implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * Bring the cron file on the flash drive in line with the plans and settings,
+     * and tell Unraid to reload it. Touches nothing when the file is already right.
+     */
+    public static function applyCron(array $plans, array $settings): void
+    {
+        $file = self::configDir() . '/' . self::PLUGIN . '.cron';
+        $text = self::cronText($plans, $settings);
+        $current = is_readable($file) ? (string)file_get_contents($file) : '';
+        if ($text === $current) {
+            return;
+        }
+        // An empty file adds nothing to the crontab, and the plugin never deletes files.
+        if (!is_dir(dirname($file))) {
+            mkdir(dirname($file), 0777, true);
+        }
+        if (file_put_contents($file, $text) === false) {
+            throw new RuntimeException("cannot write $file");
+        }
+        $update = getenv('CB_UPDATE_CRON') ?: '/usr/local/sbin/update_cron';
+        if (is_executable($update)) {
+            exec(escapeshellarg($update) . ' >/dev/null 2>&1');
+        }
     }
 
     // --- files -------------------------------------------------------------

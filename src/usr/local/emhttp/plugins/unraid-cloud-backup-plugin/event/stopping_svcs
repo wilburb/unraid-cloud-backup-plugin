@@ -1,0 +1,22 @@
+#!/bin/bash
+# Unraid runs this while the array is stopping. If a backup run is active, ask
+# it to stop and give it a short time to record itself as interrupted.
+# Unraid waits for this script, so it never takes longer than about 30 seconds.
+set -uo pipefail
+
+TMP_DIR="${CB_TMP_DIR:-/tmp/unraid-cloud-backup-plugin}"
+STATE="$TMP_DIR/run.state"
+
+[[ -r "$STATE" ]] || exit 0
+grep -qx 'state=running' "$STATE" || exit 0
+pid="$(sed -n 's/^pid=//p' "$STATE" | head -n 1)"
+[[ "$pid" =~ ^[0-9]+$ ]] || exit 0
+# Only signal the process if it really is the backup runner.
+grep -q 'run\.sh' "/proc/$pid/cmdline" 2>/dev/null || exit 0
+
+kill -TERM "$pid" 2>/dev/null || exit 0
+for _ in $(seq 1 60); do
+  kill -0 "$pid" 2>/dev/null || exit 0
+  sleep 0.5
+done
+exit 0

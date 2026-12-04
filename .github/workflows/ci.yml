@@ -18,6 +18,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq shellcheck bats php-cli libxml2-utils jq
+          # The distribution rclone is too old for the JSON log fields the runner reads.
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version | head -n 1
 
       - name: Lint (shellcheck, php -l, xmllint)
         run: bash tests/lint.sh

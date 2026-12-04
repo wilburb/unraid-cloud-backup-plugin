@@ -18,8 +18,9 @@ $ucb_url = '/plugins/unraid-cloud-backup-plugin';
 
   <div id="ucb-shares-body" style="display:none">
     <p class="ucb-note">
-      Choose a backup plan for each share. The monthly cost updates as you choose. Nothing is
-      uploaded yet: uploads arrive in a later version.
+      Choose a backup plan for each share and save. The monthly cost updates as you choose. Only saved
+      choices are uploaded; a plan shown as a suggestion is not used until you save. Uploads are started
+      or scheduled on the Remotes and Schedule tab.
     </p>
     <table id="ucb-share-table">
       <thead>

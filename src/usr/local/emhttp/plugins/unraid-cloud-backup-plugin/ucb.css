@@ -26,4 +26,8 @@
 .ucb input.ucb-days { width: 5em; }
 .ucb input.ucb-cron { width: 8em; margin-left: 6px; font-family: monospace; }
 .ucb input[readonly] { opacity: .6; }
+.ucb table.ucb-form { width: auto; }
+.ucb table.ucb-form td { border-bottom: 0; white-space: normal; vertical-align: middle; }
+.ucb table.ucb-form input[type=text] { width: 22em; }
+.ucb pre { white-space: pre; overflow-x: auto; padding: 10px; border: 1px solid rgba(128, 128, 128, .25); font-size: .9em; line-height: 1.4; }
 .ucb h3 { margin: 1.5em 0 .3em; }

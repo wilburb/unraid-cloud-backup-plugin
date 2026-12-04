@@ -1,0 +1,116 @@
+Menu="UCB:3"
+Title="Remotes and Schedule"
+Tag="clock-o"
+Markdown="false"
+---
+<?php
+$ucb_dir = '/usr/local/emhttp/plugins/unraid-cloud-backup-plugin';
+$ucb_url = '/plugins/unraid-cloud-backup-plugin';
+?>
+<link rel="stylesheet" href="<?= $ucb_url ?>/ucb.css?v=<?= @filemtime("$ucb_dir/ucb.css") ?>">
+<script src="<?= $ucb_url ?>/ucb.js?v=<?= @filemtime("$ucb_dir/ucb.js") ?>"></script>
+
+<div class="ucb" id="ucb-run">
+  <p class="ucb-note">
+    Choose where each plan uploads to, then try a dry run. Only shares whose plan was saved on the
+    Shares and Plans tab are uploaded. The plugin only ever adds files to the cloud: it never
+    removes or changes anything there or in your shares.
+  </p>
+  <p class="ucb-note" id="ucb-rclone-status"></p>
+
+  <h3>Plans</h3>
+  <table id="ucb-run-table" class="ucb-left">
+    <thead>
+      <tr><th>Plan</th><th>Remote</th><th>Runs</th><th>Shares</th><th>Notes</th><th></th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Settings</h3>
+  <table class="ucb-left ucb-form">
+    <tr>
+      <td>Run plans on their schedules</td>
+      <td><input type="checkbox" id="ucb-set-schedules"> <span class="ucb-dim">Off until you have seen a manual run work.</span></td>
+    </tr>
+    <tr>
+      <td>Bandwidth limit</td>
+      <td><input type="text" id="ucb-set-bwlimit" placeholder="no limit">
+        <span class="ucb-dim">For example <code>10M</code>, or a timetable: <code>08:00,20M 23:00,off</code></span></td>
+    </tr>
+    <tr>
+      <td>Files uploaded at once</td>
+      <td><input type="number" id="ucb-set-transfers" min="1" max="64" class="ucb-days"></td>
+    </tr>
+    <tr>
+      <td>Files checked at once</td>
+      <td><input type="number" id="ucb-set-checkers" min="1" max="128" class="ucb-days"></td>
+    </tr>
+    <tr>
+      <td>rclone config file</td>
+      <td><input type="text" id="ucb-set-config" placeholder="detect automatically">
+        <span class="ucb-dim" id="ucb-config-used"></span></td>
+    </tr>
+  </table>
+  <div class="ucb-bar">
+    <input type="button" id="ucb-run-save" value="Save">
+    <span class="ucb-msg" id="ucb-run-msg"></span>
+  </div>
+
+  <h3>Run</h3>
+  <div class="ucb-bar">
+    <input type="button" id="ucb-run-dry-all" value="Dry run all plans">
+    <input type="button" id="ucb-run-all" value="Run all plans now">
+    <input type="button" id="ucb-run-stop" value="Stop running job" style="display:none">
+    <span class="ucb-msg" id="ucb-run-status"></span>
+  </div>
+
+  <div id="ucb-last-run" style="display:none">
+    <h3 id="ucb-last-title">Last run</h3>
+    <p class="ucb-note" id="ucb-last-summary"></p>
+    <table id="ucb-last-table">
+      <thead>
+        <tr><th>Share</th><th>Plan</th><th>Files</th><th>Size</th><th>Changed, not uploaded</th><th>Errors</th><th>Adds per month</th><th>Upload fees</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <ul class="ucb-note" id="ucb-last-notes"></ul>
+  </div>
+
+  <h3>Setting up remotes</h3>
+  <div class="ucb-note">
+    <p>
+      This version does not create remotes. Create the buckets first (the <code>terraform</code> folder of the
+      project does this for Google Cloud Storage), then run these commands once in the Unraid terminal. Each
+      plan needs an encrypted (<code>crypt</code>) remote that points at the bucket for its storage class.
+    </p>
+<pre>
+# 1. Put the service account key on the flash drive
+mkdir -p /boot/config/plugins/unraid-cloud-backup-plugin/keys
+#    then copy your key file there as sa.json
+
+# 2. A remote for Google Cloud Storage
+rclone config create gcs "google cloud storage" \
+  service_account_file=/boot/config/plugins/unraid-cloud-backup-plugin/keys/sa.json \
+  bucket_policy_only=true no_check_bucket=true --non-interactive
+
+# 3. An encrypted remote per bucket. Replace the bucket name and both passwords.
+rclone config create backup-archive crypt remote=gcs:YOUR-ARCHIVE-BUCKET \
+  filename_encryption=standard directory_name_encryption=true \
+  password="FIRST-PASSWORD" password2="SECOND-PASSWORD" --obscure --non-interactive
+</pre>
+    <p>
+      <b>Save both passwords in a password manager.</b> Without them the backup cannot be read, and they cannot
+      be recovered from the cloud. Anyone with access to the flash drive can read the key and the passwords.
+      Passwords typed on a command line are briefly visible to other processes; the interactive
+      <code>rclone config</code> avoids that.
+    </p>
+    <p>
+      A rolling plan, and a packed plan with a <b>Keep for</b> value, rely on a lifecycle rule on the bucket to
+      remove old objects after that many days. Set the same number there.
+    </p>
+  </div>
+</div>
+
+<script>
+$(function () { UCB.initRun(); });
+</script>

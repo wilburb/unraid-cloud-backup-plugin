@@ -98,4 +98,36 @@ check('array started is detected', UcbApi::arrayStarted() === true);
 file_put_contents($dirs['var'], "mdState=\"STARTED\"\nfsState=\"Starting\"\n");
 check('array still mounting is not started', UcbApi::arrayStarted() === false);
 
+// --- run settings and runs ---------------------------------------------------
+putenv('CB_UPDATE_CRON=' . $dirs['tmp'] . '/no-update-cron');
+$r = UcbApi::handle(['action' => 'state']);
+check('state reports run, rclone, and plan details', $r['run']['running'] === false && isset($r['rclone']['installed'])
+    && $r['last_run'] === null && ((array)$r['plan_shares'])['archive'] === 0 && ((array)$r['plan_cron'])['archive'] === '0 2 * * 0');
+check('a plan without a remote carries a note', count(((array)$r['plan_notes'])['archive']) === 1);
+
+$r = UcbApi::handle(['action' => 'save_settings', 'settings' => json_encode(['transfers' => 3, 'bwlimit' => '5M', 'scan_excludes' => 'x'])]);
+check('save_settings succeeds', $r['ok'] === true && $r['settings']['transfers'] === 3 && $r['settings']['bwlimit'] === '5M');
+check('save_settings leaves scan excludes alone', $r['settings']['scan_excludes'] !== 'x');
+$r = UcbApi::handle(['action' => 'save_settings', 'settings' => json_encode(['transfers' => 0])]);
+check('bad settings give a readable error', $r['ok'] === false && str_contains($r['error'], 'transfers'));
+
+$r = UcbApi::handle(['action' => 'run_start', 'plan' => 'archive', 'dry_run' => '1']);
+check('run refused while the array is stopped', $r['ok'] === false && str_contains($r['error'], 'array'));
+file_put_contents($dirs['var'], "mdState=\"STARTED\"\nfsState=\"Started\"\n");
+$r = UcbApi::handle(['action' => 'run_start', 'plan' => 'archive', 'dry_run' => '1']);
+check('run refused for a plan without a remote', $r['ok'] === false && str_contains($r['error'], 'no remote'));
+$r = UcbApi::handle(['action' => 'run_start', 'plan' => 'ghost']);
+check('run refused for an unknown plan', $r['ok'] === false);
+$r = UcbApi::handle(['action' => 'run_stop']);
+check('stop refused when nothing runs', $r['ok'] === false);
+
+$plans = (array)UcbApi::handle(['action' => 'state'])['plans'];
+$plans['archive']['remote'] = 'enc';
+UcbApi::handle(['action' => 'save_settings', 'settings' => json_encode(['schedules_enabled' => true])]);
+$r = UcbApi::handle(['action' => 'save_plans', 'plans' => json_encode($plans)]);
+$cron = (string)@file_get_contents($dirs['config'] . '/unraid-cloud-backup-plugin.cron');
+check('saving a plan with a remote writes its schedule', $r['ok'] === true && str_contains($cron, "--plan 'archive'"));
+$r = UcbApi::handle(['action' => 'run_start', 'plan' => 'archive']);
+check('run refused when no share is assigned to the plan', $r['ok'] === false && str_contains($r['error'], 'No share'));
+
 finish();

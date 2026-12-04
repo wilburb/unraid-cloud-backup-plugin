@@ -5,6 +5,8 @@
  */
 require_once __DIR__ . '/Config.php';
 require_once __DIR__ . '/Estimate.php';
+require_once __DIR__ . '/Rclone.php';
+require_once __DIR__ . '/Runner.php';
 
 final class UcbApi
 {
@@ -24,6 +26,12 @@ final class UcbApi
                     return self::saveShares($post);
                 case 'save_plans':
                     return self::savePlans($post);
+                case 'save_settings':
+                    return self::saveSettings($post);
+                case 'run_start':
+                    return self::runStart($post);
+                case 'run_stop':
+                    return self::runStop();
             }
             return ['ok' => false, 'error' => 'Unknown action.'];
         } catch (InvalidArgumentException $e) {
@@ -50,9 +58,15 @@ final class UcbApi
             $classes[$id] = ['label' => $rate['label'], 'min_days' => (int)$rate['min_days']];
         }
         $excludes = [];
+        $planShares = array_fill_keys(array_keys($plans), 0);
         foreach ($assignments as $name => $entry) {
             $excludes[$name] = $entry['excludes'];
+            if (isset($planShares[$entry['plan']])) {
+                $planShares[$entry['plan']]++;
+            }
         }
+        $settings = UcbConfig::settings();
+        $rclone = UcbRclone::info($settings);
 
         return [
             'ok' => true,
@@ -66,8 +80,14 @@ final class UcbApi
             'plans' => (object)$plans,
             'classes' => $classes,
             'excludes' => (object)$excludes,
-            'settings' => UcbConfig::settings(),
+            'settings' => $settings,
             'array_started' => self::arrayStarted(),
+            'rclone' => $rclone,
+            'plan_notes' => (object)UcbRclone::planProblems($plans, $rclone),
+            'plan_shares' => (object)$planShares,
+            'plan_cron' => (object)array_map([UcbConfig::class, 'planCron'], $plans),
+            'run' => UcbRunner::status(),
+            'last_run' => UcbConfig::readJson(UcbConfig::tmpDir() . '/run-latest.json'),
         ];
     }
 
@@ -144,8 +164,69 @@ final class UcbApi
     private static function savePlans(array $post): array
     {
         $in = self::jsonField($post, 'plans');
-        UcbConfig::savePlans($in, UcbConfig::pricing());
+        $plans = UcbConfig::savePlans($in, UcbConfig::pricing());
+        UcbConfig::applyCron($plans, UcbConfig::settings());
         return self::state();
+    }
+
+    // ---- backup runs --------------------------------------------------------
+
+    private static function saveSettings(array $post): array
+    {
+        $in = self::jsonField($post, 'settings');
+        unset($in['scan_excludes']);
+        $settings = UcbConfig::saveSettings($in);
+        UcbConfig::applyCron(UcbConfig::plans(UcbConfig::pricing()), $settings);
+        return self::state();
+    }
+
+    private static function runStart(array $post): array
+    {
+        if (UcbRunner::status()['running']) {
+            return ['ok' => false, 'error' => 'A backup run is already in progress.'];
+        }
+        if (!self::arrayStarted()) {
+            return ['ok' => false, 'error' => 'The array is not started.'];
+        }
+        $plans = UcbConfig::plans(UcbConfig::pricing());
+        $plan = (string)($post['plan'] ?? '');
+        if ($plan !== '' && !isset($plans[$plan])) {
+            return ['ok' => false, 'error' => 'That plan does not exist.'];
+        }
+        $dry = filter_var($post['dry_run'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        // Fails here, with a readable message, if there is nothing to run.
+        $jobs = UcbRunner::jobs($plans, UcbConfig::assignments(), null, $plan === '' ? null : [$plan]);
+        if ($jobs === []) {
+            return ['ok' => false, 'error' => 'No share is assigned to this plan yet. Choose plans on the Shares and Plans tab and save.'];
+        }
+
+        $tmp = UcbConfig::tmpDir();
+        if (!is_dir($tmp)) {
+            mkdir($tmp, 0777, true);
+        }
+        $cmd = 'setsid ' . escapeshellarg(UcbConfig::pluginDir() . '/scripts/run.sh')
+            . ($plan !== '' ? ' --plan ' . escapeshellarg($plan) : '')
+            . ($dry ? ' --dry-run' : '')
+            . ' >/dev/null 2>' . escapeshellarg("$tmp/run.log") . ' &';
+        exec($cmd);
+        // Give the script a moment to take the lock so the next poll sees it running.
+        usleep(300000);
+        return self::state();
+    }
+
+    private static function runStop(): array
+    {
+        $status = UcbRunner::status();
+        if (!$status['running']) {
+            return ['ok' => false, 'error' => 'No backup run is in progress.'];
+        }
+        $pid = (int)$status['pid'];
+        $cmdline = (string)@file_get_contents("/proc/$pid/cmdline");
+        if (!str_contains($cmdline, 'run.sh')) {
+            return ['ok' => false, 'error' => 'The running process is not a backup run.'];
+        }
+        exec('kill -TERM ' . $pid . ' 2>/dev/null');
+        return ['ok' => true];
     }
 
     /** Structured fields arrive as a JSON string in one form field. */

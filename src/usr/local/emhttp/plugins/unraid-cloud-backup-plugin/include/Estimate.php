@@ -156,6 +156,18 @@ final class UcbEstimate
     }
 
     /**
+     * Cost of what one run uploaded (or would upload): the storage it adds per
+     * month and the one-time fee for the upload operations.
+     *
+     * @return array{monthly: float, upload_ops: float}
+     */
+    public static function uploadCosts(int|float $bytes, int|float $files, array $rate): array
+    {
+        $costs = self::classCosts($bytes, $files, $rate);
+        return ['monthly' => $costs['monthly'], 'upload_ops' => $costs['upload_ops']];
+    }
+
+    /**
      * Cost of one share under one plan.
      *   monthly     steady-state storage cost
      *   upload_ops  operation fees for the first upload

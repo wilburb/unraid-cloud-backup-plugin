@@ -54,7 +54,7 @@ window.UCB = window.UCB || (function ($) {
     state = s;
     listeners.forEach(function (fn) { fn(s); });
     clearTimeout(timer);
-    if (s.scanning && s.scanning.running) timer = setTimeout(refresh, 2000);
+    if ((s.scanning && s.scanning.running) || (s.run && s.run.running)) timer = setTimeout(refresh, 2000);
   }
 
   function refresh() {
@@ -354,5 +354,189 @@ window.UCB = window.UCB || (function ($) {
     });
   }
 
-  return { initEstimate: initEstimate, initShares: initShares, refresh: refresh };
+  // ---- Remotes & Schedule tab ---------------------------------------------
+
+  function scheduleText(s, id) {
+    const plan = s.plans[id];
+    const preset = { daily: 'Every day at 02:00', weekly: 'Sundays at 02:00', monthly: 'The 1st of each month at 02:00' }[plan.schedule];
+    const text = preset || 'Custom: ' + s.plan_cron[id];
+    return s.settings.schedules_enabled && plan.remote ? text : text + ' (schedule off)';
+  }
+
+  function initRun() {
+    const $root = $('#ucb-run');
+    if (!$root.length || $root.data('ready')) return;
+    $root.data('ready', true);
+
+    const $msg = $('#ucb-run-msg');
+    const $status = $('#ucb-run-status');
+    const $table = $('#ucb-run-table');
+    let dirty = false;
+
+    function touch() {
+      dirty = true;
+      message($msg, 'Unsaved changes. Save before running.');
+      $msg.removeClass('ucb-ok');
+      $root.find('.ucb-run-btn, #ucb-run-all, #ucb-run-dry-all').prop('disabled', true);
+    }
+
+    function remoteOptions(s, selected) {
+      const map = { '': '(none)' };
+      Object.keys(s.rclone.remotes).forEach(function (name) {
+        const r = s.rclone.remotes[name];
+        map[name] = name + (r.encrypted ? ' (encrypted' + (r.base_type ? ', ' + r.base_type : '') + ')' : ' (' + r.type + ', not encrypted)');
+      });
+      if (selected && !map[selected]) map[selected] = selected + ' (missing)';
+      return options(map, selected);
+    }
+
+    function renderForm(s) {
+      let body = '';
+      Object.keys(s.plans).forEach(function (id) {
+        const plan = s.plans[id];
+        body += '<tr data-id="' + esc(id) + '"><td>' + esc(plan.name) + '</td>' +
+          '<td><select>' + remoteOptions(s, plan.remote) + '</select></td>' +
+          '<td>' + esc(scheduleText(s, id)) + '</td>' +
+          '<td>' + num(s.plan_shares[id]) + '</td>' +
+          '<td class="ucb-dim">' + esc((s.plan_notes[id] || []).join(' ')) + '</td>' +
+          '<td><input type="button" class="ucb-run-btn" data-dry="1" value="Dry run"> ' +
+          '<input type="button" class="ucb-run-btn" data-dry="0" value="Run now"></td></tr>';
+      });
+      $table.find('tbody').html(body);
+      $('#ucb-set-schedules').prop('checked', !!s.settings.schedules_enabled);
+      $('#ucb-set-bwlimit').val(s.settings.bwlimit);
+      $('#ucb-set-transfers').val(s.settings.transfers);
+      $('#ucb-set-checkers').val(s.settings.checkers);
+      $('#ucb-set-config').val(s.settings.rclone_config);
+    }
+
+    function renderStatus(s) {
+      const r = s.rclone;
+      let text;
+      if (!r.installed) {
+        text = 'rclone is not installed. It is built into Unraid 7.2 and later; on older versions install the rclone plugin.';
+      } else if (!r.config) {
+        text = 'rclone is installed, but its config file could not be found. Enter its path under Settings below.';
+      } else if (!Object.keys(r.remotes).length) {
+        text = 'rclone is installed, but no remotes are set up yet in ' + r.config + '. See "Setting up remotes" below.';
+      } else {
+        text = 'rclone is installed, with ' + Object.keys(r.remotes).length + ' remotes in ' + r.config + '.';
+      }
+      $('#ucb-rclone-status').text(text);
+      $('#ucb-config-used').text(r.config && !s.settings.rclone_config ? 'Using ' + r.config : '');
+
+      const run = s.run;
+      $('#ucb-run-stop').toggle(run.running);
+      if (run.running) {
+        let line = (run.dry_run ? 'Dry run' : 'Backup') + ' in progress';
+        if (run.total) line += ': share ' + run.index + ' of ' + run.total + ' (' + run.share + ')';
+        if (run.total_bytes) line += ', ' + size(run.bytes) + ' of ' + size(run.total_bytes);
+        message($status, line + '…');
+        $status.removeClass('ucb-ok');
+      } else if (!s.array_started) {
+        message($status, 'The array is not started.', true);
+      } else if ($status.data('sticky')) {
+        $status.data('sticky', false);
+      } else {
+        message($status, '');
+      }
+
+      const idle = !run.running && s.array_started && !dirty;
+      $table.find('tbody tr').each(function () {
+        const id = $(this).data('id');
+        const ready = idle && s.plans[id] && s.plans[id].remote && s.plan_shares[id] > 0;
+        $(this).find('.ucb-run-btn').prop('disabled', !ready);
+      });
+      const any = Object.keys(s.plans).some(function (id) { return s.plans[id].remote && s.plan_shares[id] > 0; });
+      $('#ucb-run-all, #ucb-run-dry-all').prop('disabled', !(idle && any));
+
+      const last = s.last_run;
+      $('#ucb-last-run').toggle(!!last);
+      if (!last) return;
+      const label = { ok: 'finished', warning: 'finished with warnings', failed: 'failed', interrupted: 'was stopped' }[last.status] || last.status;
+      $('#ucb-last-title').text((last.dry_run ? 'Last dry run' : 'Last run') + ' ' + label);
+      const $notes = $('#ucb-last-notes').empty();
+      $('#ucb-last-summary').text(when(last.end) + '. ' + (last.message || ''))
+        .toggleClass('ucb-error', last.status === 'failed');
+      let rows = '';
+      last.shares.forEach(function (sh) {
+        rows += '<tr><td>' + esc(sh.share) + '</td><td>' + esc(planName(s, sh.plan)) + '</td>' +
+          '<td>' + num(sh.files) + '</td><td>' + size(sh.bytes) + '</td>' +
+          '<td>' + num(sh.conflicts) + '</td><td>' + num(sh.errors) + '</td>' +
+          '<td>' + money(sh.added_monthly) + '</td><td>' + money(sh.upload_ops) + '</td></tr>';
+        if (sh.note) $notes.append($('<li>').text(sh.share + ': ' + sh.note));
+        if (sh.last_error) $notes.append($('<li>').text(sh.share + ': ' + sh.last_error));
+      });
+      if (last.shares.length > 1) {
+        rows += '<tr><td><b>Total</b></td><td></td><td>' + num(last.files) + '</td><td>' + size(last.bytes) + '</td>' +
+          '<td>' + num(last.conflicts) + '</td><td>' + num(last.errors) + '</td>' +
+          '<td>' + money(last.added_monthly) + '</td><td>' + money(last.upload_ops) + '</td></tr>';
+      }
+      $('#ucb-last-table').toggle(last.shares.length > 0).find('tbody').html(rows);
+      if (last.dry_run) $notes.append($('<li>').text('A dry run uploads nothing. Files and size are what a real run would upload.'));
+      if (last.conflicts) {
+        $notes.append($('<li>').text('"Changed, not uploaded" counts files that are already in the cloud but differ from the local copy in size or date. ' +
+          'They were left alone because the plan never overwrites. The log in /tmp/unraid-cloud-backup-plugin names them.'));
+      }
+    }
+
+    $root.on('change input', 'select, #ucb-set-schedules, #ucb-set-bwlimit, #ucb-set-transfers, #ucb-set-checkers, #ucb-set-config', touch);
+
+    $('#ucb-run-save').on('click', function () {
+      const plans = {};
+      Object.keys(state.plans).forEach(function (id) { plans[id] = $.extend({}, state.plans[id]); });
+      $table.find('tbody tr').each(function () {
+        const id = $(this).data('id');
+        if (plans[id]) plans[id].remote = $(this).find('select').val();
+      });
+      const settings = {
+        schedules_enabled: $('#ucb-set-schedules').is(':checked'),
+        bwlimit: $('#ucb-set-bwlimit').val(),
+        transfers: $('#ucb-set-transfers').val(),
+        checkers: $('#ucb-set-checkers').val(),
+        rclone_config: $('#ucb-set-config').val()
+      };
+      api('save_settings', { settings: JSON.stringify(settings) }).then(function (r) {
+        if (!r.ok) return message($msg, r.error, true);
+        return api('save_plans', { plans: JSON.stringify(plans) }).then(function (r2) {
+          if (!r2.ok) return message($msg, r2.error, true);
+          dirty = false;
+          setState(r2);
+          message($msg, 'Saved.');
+        });
+      });
+    });
+
+    function startRun(plan, dry) {
+      const what = plan ? 'the plan "' + planName(state, plan) + '"' : 'every plan that has a remote';
+      if (!dry && !window.confirm('This uploads the shares assigned to ' + what + '. Storage and upload fees start to apply.\n\nStart the upload?')) return;
+      api('run_start', { plan: plan, dry_run: dry ? '1' : '0' }).then(function (r) {
+        if (!r.ok) {
+          $status.data('sticky', true);
+          message($status, r.error, true);
+          return refresh();
+        }
+        setState(r);
+      });
+    }
+
+    $table.on('click', '.ucb-run-btn', function () {
+      startRun($(this).closest('tr').data('id'), String($(this).data('dry')) === '1');
+    });
+    $('#ucb-run-dry-all').on('click', function () { startRun('', true); });
+    $('#ucb-run-all').on('click', function () { startRun('', false); });
+    $('#ucb-run-stop').on('click', function () {
+      api('run_stop').then(function (r) {
+        if (!r.ok) { $status.data('sticky', true); message($status, r.error, true); }
+        refresh();
+      });
+    });
+
+    start(function (s) {
+      if (!dirty) renderForm(s);
+      renderStatus(s);
+    });
+  }
+
+  return { initEstimate: initEstimate, initShares: initShares, initRun: initRun, refresh: refresh };
 })(jQuery);

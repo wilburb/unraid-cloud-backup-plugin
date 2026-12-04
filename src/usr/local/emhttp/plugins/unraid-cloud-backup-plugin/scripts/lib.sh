@@ -11,6 +11,14 @@ CB_TMP_DIR="${CB_TMP_DIR:-/tmp/$PLUGIN}"
 CB_USER_ROOT="${CB_USER_ROOT:-/mnt/user}"
 CB_VAR_INI="${CB_VAR_INI:-/var/local/emhttp/var.ini}"
 
+CB_NOTIFY="${CB_NOTIFY:-/usr/local/emhttp/webGui/scripts/notify}"
+
+# cb_notify LEVEL SUBJECT TEXT: Unraid notification. LEVEL is normal, warning, or alert.
+cb_notify() {
+  [[ -x "$CB_NOTIFY" ]] || return 0
+  "$CB_NOTIFY" -e "Cloud Backup" -s "$2" -d "$3" -i "$1" -l "/Settings/UCB" >/dev/null 2>&1 || true
+}
+
 cb_log() {
   printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2
 }

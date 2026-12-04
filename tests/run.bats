@@ -1,0 +1,229 @@
+#!/usr/bin/env bats
+# The whole backup flow against fake buckets: an rclone alias over a temp
+# folder, with crypt remotes on top, so nothing here needs the cloud.
+
+PLUG="$BATS_TEST_DIRNAME/../src/usr/local/emhttp/plugins/unraid-cloud-backup-plugin"
+
+setup() {
+  command -v rclone >/dev/null 2>&1 || skip "rclone is not installed"
+  T="$BATS_TEST_TMPDIR"
+  export CB_TMP_DIR="$T/tmp" CB_CONFIG_DIR="$T/config" CB_USER_ROOT="$T/user"
+  export CB_VAR_INI="$T/var.ini" CB_NOTIFY="$T/notify"
+  mkdir -p "$CB_TMP_DIR" "$CB_CONFIG_DIR" "$T/bucket" \
+    "$CB_USER_ROOT/photos/2020" "$CB_USER_ROOT/backups" "$CB_USER_ROOT/app" "$CB_USER_ROOT/unassigned"
+
+  CONF="$T/rclone.conf"
+  rclone --config "$CONF" config create bucket alias remote="$T/bucket" --non-interactive >/dev/null
+  for name in enc:archive encroll:rolling; do
+    rclone --config "$CONF" config create "${name%%:*}" crypt remote="bucket:${name##*:}" \
+      filename_encryption=standard directory_name_encryption=true \
+      password="first-test-password" password2="second-test-password" --obscure --non-interactive >/dev/null
+  done
+
+  printf 'first photo\n' >"$CB_USER_ROOT/photos/a.jpg"
+  printf 'second photo\n' >"$CB_USER_ROOT/photos/2020/b.jpg"
+  printf 'scratch\n' >"$CB_USER_ROOT/photos/junk.tmp"
+  printf 'new backup\n' >"$CB_USER_ROOT/backups/new.tar"
+  printf 'old backup\n' >"$CB_USER_ROOT/backups/old.tar"
+  touch -d '60 days ago' "$CB_USER_ROOT/backups/old.tar"
+  printf 'setting: 1\n' >"$CB_USER_ROOT/app/config.yml"
+  printf 'not for upload\n' >"$CB_USER_ROOT/unassigned/file.txt"
+
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"%s"\n' "$T/notify.log" >"$CB_NOTIFY"
+  chmod +x "$CB_NOTIFY"
+
+  write_plans enc
+  cat >"$CB_CONFIG_DIR/shares.json" <<JSON
+{"shares": {
+  "photos": {"plan": "archive", "excludes": "*.tmp"},
+  "backups": {"plan": "rolling", "excludes": ""},
+  "app": {"plan": "pack", "excludes": ""}
+}}
+JSON
+  printf '{"rclone_config": "%s"}\n' "$CONF" >"$CB_CONFIG_DIR/settings.json"
+}
+
+# write_plans ARCHIVE_REMOTE
+write_plans() {
+  cat >"$CB_CONFIG_DIR/plans.json" <<JSON
+{
+  "archive": {"name": "Archive", "remote": "$1", "class": "ARCHIVE", "mode": "copy", "schedule": "weekly",
+              "cron": "", "immutable": true, "max_age_days": 0, "retention_days": 0},
+  "rolling": {"name": "Rolling", "remote": "encroll", "class": "NEARLINE", "mode": "rolling", "schedule": "daily",
+              "cron": "", "immutable": false, "max_age_days": 8, "retention_days": 35},
+  "pack":    {"name": "Packed", "remote": "enc", "class": "ARCHIVE", "mode": "packed", "schedule": "monthly",
+              "cron": "", "immutable": false, "max_age_days": 0, "retention_days": 0}
+}
+JSON
+}
+
+backup() {
+  run "$PLUG/scripts/run.sh" "$@"
+  echo "$output"
+}
+
+# Decrypted file list of a remote path; empty when the path does not exist.
+remote_files() {
+  rclone --config "$CONF" lsf -R --files-only "$1" 2>/dev/null | sort | paste -sd, -
+}
+
+last() {
+  jq -r "$1" "$CB_TMP_DIR/run-latest.json"
+}
+
+@test "dry run uploads nothing and reports what would upload" {
+  backup --dry-run --plan archive
+  [ "$status" -eq 0 ]
+  [ "$(remote_files enc:)" = "" ]
+  [ "$(last '.dry_run')" = "true" ]
+  [ "$(last '.status')" = "ok" ]
+  [ "$(last '.files')" = "2" ]
+  [ "$(last '.bytes')" = "25" ]
+  [ ! -e "$CB_CONFIG_DIR/history.jsonl" ]
+  [ ! -e "$T/notify.log" ]
+}
+
+@test "a run uploads the files, honours excludes, and a second run uploads nothing" {
+  backup --plan archive
+  [ "$status" -eq 0 ]
+  [ "$(remote_files enc:photos)" = "2020/b.jpg,a.jpg" ]
+  [ "$(last '.status')" = "ok" ]
+  [ "$(last '.files')" = "2" ]
+  [ "$(wc -l <"$CB_CONFIG_DIR/history.jsonl")" -eq 1 ]
+  grep -q -- '-i normal' "$T/notify.log"
+  # What is in the bucket is encrypted: no readable names.
+  [ -z "$(find "$T/bucket" -name "*.jpg")" ]
+
+  backup --plan archive
+  [ "$status" -eq 0 ]
+  [ "$(last '.files')" = "0" ]
+  [ "$(last '.status')" = "ok" ]
+  [ "$(wc -l <"$CB_CONFIG_DIR/history.jsonl")" -eq 2 ]
+}
+
+@test "a changed file is reported and the cloud copy is not overwritten" {
+  backup --plan archive
+  printf 'first photo, edited later\n' >"$CB_USER_ROOT/photos/a.jpg"
+  backup --plan archive
+  [ "$status" -eq 0 ]
+  [ "$(last '.status')" = "warning" ]
+  [ "$(last '.conflicts')" = "1" ]
+  [ "$(last '.errors')" = "0" ]
+  [ "$(rclone --config "$CONF" cat enc:photos/a.jpg)" = "first photo" ]
+  grep -q -- '-i warning' "$T/notify.log"
+}
+
+@test "removing a local file never removes the cloud copy" {
+  backup --plan archive
+  command rm "$CB_USER_ROOT/photos/2020/b.jpg"
+  backup --plan archive
+  [ "$status" -eq 0 ]
+  [ "$(remote_files enc:photos)" = "2020/b.jpg,a.jpg" ]
+}
+
+@test "a rolling plan uploads only recent files" {
+  backup --plan rolling
+  [ "$status" -eq 0 ]
+  [ "$(remote_files encroll:backups)" = "new.tar" ]
+}
+
+@test "a packed plan uploads one archive that holds the folder" {
+  backup --dry-run --plan pack
+  [ "$status" -eq 0 ]
+  [ "$(last '.files')" = "1" ]
+  [ "$(last '.bytes')" = "11" ]
+  [ "$(remote_files enc:)" = "" ]
+
+  backup --plan pack
+  [ "$status" -eq 0 ]
+  [ "$(last '.status')" = "ok" ]
+  archive="$(rclone --config "$CONF" lsf enc:_packed/app/)"
+  [[ "$archive" =~ ^app-[0-9]{8}T[0-9]{6}Z\.tar$ ]]
+  rclone --config "$CONF" cat "enc:_packed/app/$archive" | tar -tf - | grep -qx 'app/config.yml'
+}
+
+@test "running every plan uploads only shares with a saved plan" {
+  backup
+  [ "$status" -eq 0 ]
+  [ "$(last '.shares | length')" = "3" ]
+  [ "$(remote_files enc:photos)" = "2020/b.jpg,a.jpg" ]
+  [ "$(remote_files encroll:backups)" = "new.tar" ]
+  [ "$(remote_files enc:unassigned)" = "" ]
+  [ "$(remote_files encroll:unassigned)" = "" ]
+}
+
+@test "--share limits the run to one share" {
+  backup --share backups
+  [ "$status" -eq 0 ]
+  [ "$(last '.shares | length')" = "1" ]
+  [ "$(remote_files enc:)" = "" ]
+}
+
+@test "a second run is refused while one holds the lock" {
+  flock "$CB_TMP_DIR/run.lock" sleep 5 3>&- &
+  sleep 0.5
+  backup --plan archive
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"another backup run"* ]]
+  [ "$(remote_files enc:)" = "" ]
+}
+
+@test "a remote missing from the rclone config stops the run with an alert" {
+  write_plans nowhere
+  backup --plan archive
+  [ "$status" -eq 1 ]
+  [ "$(last '.status')" = "failed" ]
+  [[ "$(last '.message')" == *"not in the rclone config"* ]]
+  grep -q -- '-i alert' "$T/notify.log"
+}
+
+@test "nothing runs while the array is stopped" {
+  printf 'mdState="STOPPED"\nfsState="Stopped"\n' >"$CB_VAR_INI"
+  backup --plan archive
+  [ "$status" -eq 1 ]
+  [[ "$(last '.message')" == *"array is not started"* ]]
+  [ "$(remote_files enc:)" = "" ]
+}
+
+@test "a missing share folder is an error for that share only" {
+  printf '{"shares": {"photos": {"plan": "archive", "excludes": ""}, "gone": {"plan": "archive", "excludes": ""}}}\n' \
+    >"$CB_CONFIG_DIR/shares.json"
+  backup --plan archive
+  [ "$status" -eq 0 ]
+  [ "$(last '.status')" = "warning" ]
+  [ "$(last '.shares[] | select(.share=="gone") | .ok')" = "false" ]
+  [ "$(last '.shares[] | select(.share=="photos") | .ok')" = "true" ]
+}
+
+@test "a scheduled plan with no shares exits quietly" {
+  printf '{"shares": {}}\n' >"$CB_CONFIG_DIR/shares.json"
+  backup --wait --plan archive
+  [ "$status" -eq 0 ]
+  [ ! -e "$CB_CONFIG_DIR/history.jsonl" ]
+  [ ! -e "$T/notify.log" ]
+}
+
+@test "the array-stop hook interrupts a run, which records itself" {
+  head -c 3000000 /dev/urandom >"$CB_USER_ROOT/photos/big.bin"
+  printf '{"rclone_config": "%s", "bwlimit": "100k"}\n' "$CONF" >"$CB_CONFIG_DIR/settings.json"
+  "$PLUG/scripts/run.sh" --plan archive >/dev/null 2>&1 3>&- &
+  runner=$!
+  for _ in $(seq 1 50); do
+    grep -qs '^index=1' "$CB_TMP_DIR/run.state" && break
+    sleep 0.2
+  done
+  sleep 2
+  run "$PLUG/event/stopping_svcs"
+  [ "$status" -eq 0 ]
+  rc=0
+  wait "$runner" || rc=$?
+  [ "$rc" -eq 130 ]
+  [ "$(last '.status')" = "interrupted" ]
+  grep -qx 'state=done' "$CB_TMP_DIR/run.state"
+  grep -q -- '-i alert' "$T/notify.log"
+}
+
+@test "the array-stop hook does nothing when no run is active" {
+  run "$PLUG/event/stopping_svcs"
+  [ "$status" -eq 0 ]
+}
