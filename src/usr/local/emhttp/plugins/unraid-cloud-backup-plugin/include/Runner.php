@@ -83,7 +83,7 @@ final class UcbRunner
     public static function summarizeLog(string $file, bool $dryRun): array
     {
         $stats = null;
-        $conflicts = 0;
+        $conflictFiles = [];
         $copied = 0;
         $copiedBytes = 0.0;
         $planned = 0;
@@ -109,8 +109,9 @@ final class UcbRunner
                     $stats = $row['stats'];
                 }
                 $msg = (string)($row['msg'] ?? '');
-                if ($isConflict && str_contains($msg, 'immutable file modified')) {
-                    $conflicts++;
+                if ($isConflict && isset($row['object']) && str_contains($msg, 'immutable file modified')) {
+                    // rclone also repeats the message in its closing error line, which names no file.
+                    $conflictFiles[(string)$row['object']] = true;
                 } elseif ($isCopied && str_starts_with($msg, 'Copied (')) {
                     $copied++;
                     $copiedBytes += is_numeric($row['size'] ?? null) ? (float)$row['size'] : 0;
@@ -126,6 +127,7 @@ final class UcbRunner
             fclose($fh);
         }
 
+        $conflicts = count($conflictFiles);
         $statBytes = (float)($stats['bytes'] ?? 0);
         $statFiles = (int)($stats['transfers'] ?? 0);
         if ($dryRun) {

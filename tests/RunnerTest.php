@@ -76,7 +76,8 @@ $gib = 1073741824;
 file_put_contents($log, $line(['msg' => 'stats', 'stats' => ['bytes' => 10 * $gib, 'transfers' => 2000, 'errors' => 0]]));
 $conflictLog = $dirs['tmp'] . '/c.log';
 file_put_contents($conflictLog,
-    $line(['level' => 'error', 'msg' => 'x: immutable file modified'])
+    $line(['level' => 'error', 'msg' => 'Source and destination exist but do not match: immutable file modified', 'object' => 'x'])
+    . $line(['level' => 'error', 'msg' => 'Failed to copy: immutable file modified'])
     . $line(['msg' => 'stats', 'stats' => ['bytes' => 0, 'transfers' => 0, 'errors' => 1]]));
 $row = fn(array $over) => $over + ['plan' => 'archive', 'share' => 's', 'mode' => 'copy', 'rc' => 0, 'log' => $log, 'bytes' => 0, 'note' => ''];
 
