@@ -65,7 +65,7 @@ RESULTS="$CB_TMP_DIR/run-$TS.results"
 TOTAL=0
 CHILD=""
 STOP=0
-FINISHED=0
+FINISHED=0 # read by the EXIT trap
 
 # Logs older than a week are dropped from RAM.
 find "$CB_TMP_DIR" -maxdepth 1 -type f -name 'run-*' -mtime +7 -exec rm -f {} + 2>/dev/null || true
@@ -86,7 +86,7 @@ finish() {
     --results "$RESULTS" --message "$message")" || out=$'alert\nThe run could not be recorded.'
   level="${out%%$'\n'*}"
   summary="${out#*$'\n'}"
-  write_state done
+  write_state "done"
   cb_log "$level: $summary"
   if ((DRY == 0)); then
     case "$level" in
@@ -101,6 +101,7 @@ finish() {
   exit 0
 }
 
+# shellcheck disable=SC2329 # called from the signal trap
 stop_child() {
   if [[ -n "$CHILD" ]]; then
     pkill -TERM -P "$CHILD" 2>/dev/null || true
@@ -108,12 +109,13 @@ stop_child() {
   fi
 }
 
+# shellcheck disable=SC2329 # called from the signal trap
 on_signal() {
   STOP=1
   stop_child
 }
 trap on_signal TERM INT HUP
-trap 'if ((FINISHED == 0)); then write_state done; fi' EXIT
+trap 'if ((FINISHED == 0)); then write_state "done"; fi' EXIT
 
 # Run a command in the background and wait for it, so that a stop signal is
 # handled at once instead of after the command ends.
@@ -168,8 +170,9 @@ TOTAL=${#jobs[@]}
 if ((TOTAL == 0)); then
   if ((WAIT)); then
     # A scheduled plan with no shares: nothing to report.
+    # shellcheck disable=SC2034 # read by the EXIT trap
     FINISHED=1
-    write_state done
+    write_state "done"
     exit 0
   fi
   finish failed "No share is assigned to the chosen plan. Choose plans on the Shares and Plans tab and save."
@@ -203,6 +206,7 @@ run_copy() {
 }
 
 # Stream one tar archive of the share to the remote. Nothing is written locally.
+# shellcheck disable=SC2329 # called through run_child
 pack_stream() {
   local share="$1" dest="$2" excludes="$3" log="$4" st
   set +e
@@ -259,4 +263,4 @@ done
 if ((STOP)); then
   finish interrupted
 fi
-finish done
+finish "done"
