@@ -17,8 +17,9 @@
         support="https://github.com/&github;/issues">
 
 <CHANGES>
-###0000.00.00
-- Development skeleton. Not yet released.
+###2026.12.04
+- First test release: share scan, cost estimate, backup plans, and a plan per share.
+- Nothing is uploaded yet.
 </CHANGES>
 
 <!-- The package. version and sha256 above are filled in by .github/workflows/release.yml. -->
