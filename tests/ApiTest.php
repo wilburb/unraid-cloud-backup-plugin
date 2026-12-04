@@ -42,6 +42,11 @@ near('saved choices change the total', $r['estimate']['totals']['monthly'], 0.40
 check('excludes come back', ((array)$r['excludes'])['photos'] === '*.tmp');
 check('shares.json was written', is_file($dirs['config'] . '/shares.json'));
 
+$r = UcbApi::handle(['action' => 'save_shares', 'shares' => json_encode(['photos' => ['plan' => 'archive', 'excludes' => '']])]);
+$stored = UcbConfig::assignments();
+check('a partial save keeps other shares', $r['ok'] === true && $stored['ha-backups']['plan'] === 'rolling' && $stored['photos']['plan'] === 'archive');
+UcbApi::handle(['action' => 'save_shares', 'shares' => json_encode(['photos' => ['plan' => '', 'excludes' => '*.tmp']])]);
+
 $r = UcbApi::handle(['action' => 'save_shares', 'shares' => json_encode(['photos' => ['plan' => 'ghost']])]);
 check('unknown plan gives a readable error', $r['ok'] === false && str_contains($r['error'], 'does not exist'));
 $r = UcbApi::handle(['action' => 'save_shares', 'shares' => 'not json']);

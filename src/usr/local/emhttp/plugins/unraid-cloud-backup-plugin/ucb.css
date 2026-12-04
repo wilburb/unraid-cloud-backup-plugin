@@ -1,0 +1,28 @@
+/* Cloud Backup plugin. Everything is scoped under .ucb and inherits theme colours. */
+.ucb { margin-bottom: 2em; }
+.ucb table { width: 100%; border-collapse: collapse; margin: 1em 0; background: transparent; }
+.ucb th, .ucb td { padding: 6px 10px; text-align: right; vertical-align: top; border-bottom: 1px solid rgba(128, 128, 128, .25); white-space: nowrap; }
+.ucb th { font-weight: bold; }
+.ucb th:first-child, .ucb td:first-child { text-align: left; }
+.ucb tfoot td { font-weight: bold; border-top: 2px solid rgba(128, 128, 128, .5); border-bottom: 0; }
+.ucb .ucb-left th, .ucb .ucb-left td { text-align: left; }
+.ucb .ucb-whatif { opacity: .7; }
+.ucb .ucb-skipped td { opacity: .5; }
+.ucb .ucb-skipped td:first-child, .ucb .ucb-skipped td select { opacity: 1; }
+.ucb .ucb-dim { opacity: .6; font-size: .9em; white-space: normal; }
+.ucb .ucb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 1em 0; }
+.ucb .ucb-bar input[type=text] { width: 22em; margin: 0; }
+.ucb .ucb-bar input[type=button] { margin: 0; }
+.ucb .ucb-msg { min-height: 1.4em; }
+.ucb .ucb-error { color: #e22828; font-weight: bold; }
+.ucb .ucb-ok { color: #2a9d2a; }
+.ucb .ucb-note { max-width: 70em; opacity: .85; white-space: normal; line-height: 1.5; }
+.ucb .ucb-note li { margin: .3em 0; }
+.ucb select, .ucb input[type=text], .ucb input[type=number], .ucb textarea { margin: 0; min-width: 0; max-width: none; }
+.ucb td select { width: auto; }
+.ucb textarea { width: 16em; resize: vertical; font-family: monospace; }
+.ucb input.ucb-id { width: 9em; font-family: monospace; }
+.ucb input.ucb-days { width: 5em; }
+.ucb input.ucb-cron { width: 8em; margin-left: 6px; font-family: monospace; }
+.ucb input[readonly] { opacity: .6; }
+.ucb h3 { margin: 1.5em 0 .3em; }

@@ -129,7 +129,15 @@ final class UcbApi
     {
         $in = self::jsonField($post, 'shares');
         $plans = UcbConfig::plans(UcbConfig::pricing());
-        UcbConfig::saveAssignments($in, $plans);
+        // Shares that are not in the current scan keep what was saved for them.
+        $kept = [];
+        foreach (UcbConfig::assignments() as $name => $entry) {
+            if (!isset($plans[$entry['plan']])) {
+                $entry['plan'] = '';
+            }
+            $kept[$name] = $entry;
+        }
+        UcbConfig::saveAssignments($in + $kept, $plans);
         return self::state();
     }
 

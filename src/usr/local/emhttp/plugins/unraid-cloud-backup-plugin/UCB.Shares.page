@@ -1,0 +1,77 @@
+Menu="UCB:2"
+Title="Shares and Plans"
+Tag="list"
+Markdown="false"
+---
+<?php
+$ucb_dir = '/usr/local/emhttp/plugins/unraid-cloud-backup-plugin';
+$ucb_url = '/plugins/unraid-cloud-backup-plugin';
+?>
+<link rel="stylesheet" href="<?= $ucb_url ?>/ucb.css?v=<?= @filemtime("$ucb_dir/ucb.css") ?>">
+<script src="<?= $ucb_url ?>/ucb.js?v=<?= @filemtime("$ucb_dir/ucb.js") ?>"></script>
+
+<div class="ucb" id="ucb-shares">
+  <h3>Shares</h3>
+  <p class="ucb-note" id="ucb-shares-empty">
+    No scan results yet. Run a scan on the Estimate tab to list your shares here.
+  </p>
+
+  <div id="ucb-shares-body" style="display:none">
+    <p class="ucb-note">
+      Choose a backup plan for each share. The monthly cost updates as you choose. Nothing is
+      uploaded yet: uploads arrive in a later version.
+    </p>
+    <table id="ucb-share-table">
+      <thead>
+        <tr><th>Share</th><th>Size</th><th>Changed (30 days)</th><th>Plan</th><th>Skip files matching</th><th>Per month</th></tr>
+      </thead>
+      <tbody></tbody>
+      <tfoot>
+        <tr><td>Total</td><td></td><td></td><td></td><td></td><td id="ucb-share-total"></td></tr>
+      </tfoot>
+    </table>
+    <div class="ucb-bar">
+      <input type="button" id="ucb-shares-save" value="Save shares">
+      <span class="ucb-msg" id="ucb-shares-msg"></span>
+    </div>
+  </div>
+
+  <h3>Backup plans</h3>
+  <p class="ucb-note">
+    A plan says which storage class a share goes to, how it is uploaded, and how often.
+  </p>
+  <table id="ucb-plan-table" class="ucb-left">
+    <thead>
+      <tr>
+        <th>Id</th><th>Name</th><th>Storage class</th><th>How it uploads</th><th>Schedule</th>
+        <th title="Refuse to overwrite a file that is already in the cloud">Never overwrite</th>
+        <th title="Rolling plans: only upload files newer than this many days">Upload window (days)</th>
+        <th title="How long the bucket keeps each object. Set the same number in the bucket's lifecycle rule">Keep for (days)</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <div class="ucb-bar">
+    <input type="button" id="ucb-plan-add" value="Add plan">
+    <input type="button" id="ucb-plans-save" value="Save plans">
+    <span class="ucb-msg" id="ucb-plans-msg"></span>
+  </div>
+
+  <ul class="ucb-note">
+    <li><b>Copy every file</b>: each file is uploaded once and kept. Best for data that does not change, such as photos and documents.
+      With <b>Never overwrite</b> on, a file that changed locally is reported instead of replacing the cloud copy, which in an archive class would be billed as an early deletion.</li>
+    <li><b>Rolling</b>: only files newer than the upload window are uploaded, and the bucket deletes anything older than <b>Keep for</b>.
+      Best for folders of rotating backup files.</li>
+    <li><b>Packed</b>: the whole folder is packed into one archive file on each run. Best for folders with huge numbers of small or
+      constantly changing files, such as application data. Each run stores a complete new copy, so the cost is the size times the number of
+      copies kept. Files that are in use while it runs (running containers, virtual machine disks) may be captured in an inconsistent state.</li>
+    <li><b>Keep for</b> cannot be shorter than the storage class's minimum, or every object would be billed an early-deletion fee.
+      Leave it empty on a packed plan to keep every archive.</li>
+    <li>The plugin never deletes anything in the cloud. <b>Keep for</b> is enforced by the bucket's own lifecycle rule.</li>
+  </ul>
+</div>
+
+<script>
+$(function () { UCB.initShares(); });
+</script>

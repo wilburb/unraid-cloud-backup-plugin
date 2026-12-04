@@ -1,0 +1,47 @@
+Menu="UCB:1"
+Title="Estimate"
+Tag="calculator"
+Markdown="false"
+---
+<?php
+$ucb_dir = '/usr/local/emhttp/plugins/unraid-cloud-backup-plugin';
+$ucb_url = '/plugins/unraid-cloud-backup-plugin';
+?>
+<link rel="stylesheet" href="<?= $ucb_url ?>/ucb.css?v=<?= @filemtime("$ucb_dir/ucb.css") ?>">
+<script src="<?= $ucb_url ?>/ucb.js?v=<?= @filemtime("$ucb_dir/ucb.js") ?>"></script>
+
+<div class="ucb" id="ucb-estimate">
+  <p class="ucb-note">
+    See what each share would cost in the cloud before anything is uploaded. The scan only reads
+    file sizes and dates; it changes nothing.
+  </p>
+
+  <div class="ucb-bar">
+    <input type="button" id="ucb-scan" value="Scan shares" disabled>
+    <label for="ucb-scan-excludes">Leave out of the scan:</label>
+    <input type="text" id="ucb-scan-excludes" spellcheck="false" title="Share names separated by spaces">
+    <span id="ucb-scan-status"></span>
+  </div>
+  <div class="ucb-msg"></div>
+
+  <table id="ucb-est-table" style="display:none">
+    <thead></thead>
+    <tbody></tbody>
+    <tfoot></tfoot>
+  </table>
+
+  <ul class="ucb-note" id="ucb-est-notes"></ul>
+
+  <ul class="ucb-note">
+    <li><b>Per month</b> is the storage cost under the plan shown. A rolling plan is costed on the files it keeps, not the whole share.</li>
+    <li><b>First upload</b> is the one-time fee for upload operations, charged per file.</li>
+    <li><b>Full restore</b> is the retrieval and download cost of bringing one complete copy back.</li>
+    <li>The <b>If …</b> columns are for comparison: the monthly cost if the whole share were stored in that class.</li>
+    <li>Hardlinked files are counted once per link, because each link is uploaded separately.</li>
+    <li>Prices come from an editable table and are estimates, not a bill.</li>
+  </ul>
+</div>
+
+<script>
+$(function () { UCB.initEstimate(); });
+</script>
