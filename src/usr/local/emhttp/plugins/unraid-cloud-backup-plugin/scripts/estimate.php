@@ -1,7 +1,7 @@
 <?php
 /**
  * Command-line estimate table.
- * Usage: php estimate.php [--json] [--tier share=archive|rolling|skip ...] [scan.json]
+ * Usage: php estimate.php [--json] [--plan share=<plan id>|skip ...] [scan.json]
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -12,7 +12,7 @@ require_once __DIR__ . '/../include/Config.php';
 require_once __DIR__ . '/../include/Estimate.php';
 
 $json = false;
-$tierMap = [];
+$overrides = [];
 $scanFile = (getenv('CB_TMP_DIR') ?: '/tmp/' . UcbConfig::PLUGIN) . '/scan-latest.json';
 
 $args = array_slice($argv, 1);
@@ -20,16 +20,17 @@ for ($i = 0; $i < count($args); $i++) {
     $arg = $args[$i];
     if ($arg === '--json') {
         $json = true;
-    } elseif ($arg === '--tier') {
+    } elseif ($arg === '--plan') {
         $pair = $args[++$i] ?? '';
         $pos = strrpos($pair, '=');
         if ($pos === false || $pos === 0) {
             fwrite(STDERR, "--tier needs share=tier\n");
             exit(2);
         }
-        $tierMap[substr($pair, 0, $pos)] = substr($pair, $pos + 1);
+        $plan = substr($pair, $pos + 1);
+        $overrides[substr($pair, 0, $pos)] = ['plan' => $plan === 'skip' ? '' : $plan];
     } elseif ($arg === '-h' || $arg === '--help') {
-        echo "Usage: php estimate.php [--json] [--tier share=archive|rolling|skip ...] [scan.json]\n";
+        echo "Usage: php estimate.php [--json] [--plan share=<plan id>|skip ...] [scan.json]\n";
         exit(0);
     } else {
         $scanFile = $arg;
@@ -45,7 +46,9 @@ if (!is_array($scan) || !isset($scan['shares'])) {
 
 try {
     $pricing = UcbConfig::pricing();
-    $est = UcbEstimate::estimate($scan, $tierMap, $pricing);
+    $plans = UcbConfig::plans($pricing);
+    $assignments = UcbConfig::normalizeAssignments($overrides, $plans) + UcbConfig::assignments();
+    $est = UcbEstimate::estimate($scan, $assignments, $plans, $pricing);
 } catch (Throwable $e) {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(1);
@@ -75,7 +78,7 @@ $line = static function (array $cells) use ($nameWidth): string {
 
 printf("Scanned %s at %s\n\n", $scan['root'] ?? '?', $scan['scanned_at'] ?? '?');
 
-$head = ['Share', 'GiB', 'Files', 'Small', 'Chg 30d', 'Tier', '$/month', 'Upload $', 'Restore $'];
+$head = ['Share', 'GiB', 'Files', 'Small', 'Chg 30d', 'Plan', '$/month', 'Upload $', 'Restore $'];
 foreach ($whatIfClasses as $class) {
     $head[] = 'if ' . ($class === 'B2' ? 'B2' : ucfirst(strtolower($class)));
 }
@@ -89,10 +92,10 @@ foreach ($est['rows'] as $row) {
         number_format($row['files']),
         number_format($row['small_files']),
         sprintf('%.1f%%', $row['churn'] * 100),
-        $row['tier'],
-        $row['tier'] === 'skip' ? '-' : $money($row['costs']['monthly']),
-        $row['tier'] === 'skip' ? '-' : $money($row['costs']['upload_ops']),
-        $row['tier'] === 'skip' ? '-' : $money($row['costs']['restore']),
+        $row['plan'] === '' ? 'skip' : $row['plan'],
+        $row['plan'] === '' ? '-' : $money($row['costs']['monthly']),
+        $row['plan'] === '' ? '-' : $money($row['costs']['upload_ops']),
+        $row['plan'] === '' ? '-' : $money($row['costs']['restore']),
     ];
     foreach ($whatIfClasses as $class) {
         $cells[] = $money($row['what_if'][$class]['monthly']);
@@ -108,9 +111,9 @@ foreach ($whatIfClasses as $class) {
 }
 echo $line($cells);
 
-echo "\n\$/month is the cost in the tier shown in the Tier column. The \"if ...\" columns are for\n";
+echo "\n\$/month is the cost under the plan shown in the Plan column. The \"if ...\" columns are for\n";
 echo "comparison only: the monthly cost if the whole share were stored in that class instead.\n";
-echo "Totals cover shares that are not skipped. A rolling share is costed on the files\n";
+echo "Totals cover shares that are not skipped. A rolling plan is costed on the files\n";
 printf("changed in the last %d days (what the bucket keeps).\n", $scan['rolling_days'] ?? 35);
 echo "Hardlinked files are counted once per link, which is how rclone uploads them.\n";
 

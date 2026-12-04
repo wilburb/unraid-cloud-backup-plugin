@@ -28,7 +28,7 @@ jobs:
       - name: PHP tests
         run: |
           shopt -s nullglob
-          for t in tests/*Test.php; do php "$t"; done
+          for t in tests/*Test.php; do echo "== $t"; php "$t"; done
 
       - name: Package builds
         run: |

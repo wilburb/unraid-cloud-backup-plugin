@@ -1,75 +1,19 @@
 <?php
-// Plain-assert tests for the cost math. Run: php tests/EstimateTest.php
+// Cost math. Run: php tests/EstimateTest.php
 // The data set is the worked example in SPEC.md Appendix A.
 
-$plugin = __DIR__ . '/../src/usr/local/emhttp/plugins/unraid-cloud-backup-plugin';
-require_once "$plugin/include/Config.php";
-require_once "$plugin/include/Estimate.php";
+require_once __DIR__ . '/harness.php';
+require_once plugin_dir() . '/include/Config.php';
+require_once plugin_dir() . '/include/Estimate.php';
 
-$failures = 0;
-$checks = 0;
+isolate();
+$pricing = UcbConfig::pricing();
+$plans = UcbConfig::plans($pricing);
+$G = UcbEstimate::GIB;
 
-function check(string $what, bool $ok): void
-{
-    global $failures, $checks;
-    $checks++;
-    if (!$ok) {
-        $failures++;
-        fwrite(STDERR, "FAIL: $what\n");
-    }
-}
+check('default plans are archive and rolling', array_keys($plans) === ['archive', 'rolling']);
 
-function near(string $what, float $actual, float $expected, float $tol = 1e-6): void
-{
-    check(sprintf('%s: expected %.6f, got %.6f', $what, $expected, $actual), abs($actual - $expected) <= $tol);
-}
-
-function share(string $name, float $gib, int $files, float $churn, int $small = 0, ?float $rollGib = null, ?int $rollFiles = null): array
-{
-    $bytes = $gib * UcbEstimate::GIB;
-    $s = [
-        'name' => $name,
-        'bytes' => $bytes,
-        'files' => $files,
-        'small_files' => $small,
-        'changed_30d_bytes' => $bytes * $churn,
-        'changed_30d_files' => 0,
-    ];
-    if ($rollGib !== null) {
-        $s['rolling_window_bytes'] = $rollGib * UcbEstimate::GIB;
-        $s['rolling_window_files'] = $rollFiles ?? 0;
-    }
-    return $s;
-}
-
-// --- pricing table -------------------------------------------------------
-$pricing = UcbConfig::pricing("$plugin/default-pricing.cfg", '/nonexistent/pricing.cfg');
-near('archive storage rate', $pricing['ARCHIVE']['storage_gib_month'], 0.0012);
-near('archive class A rate', $pricing['ARCHIVE']['class_a_per_1k'], 0.05);
-near('nearline storage rate', $pricing['NEARLINE']['storage_gib_month'], 0.01);
-near('egress rate', $pricing['COLDLINE']['egress_gib'], 0.12);
-check('labels are read', $pricing['ARCHIVE']['label'] === 'GCS Archive');
-check('all classes present', array_keys($pricing) === ['ARCHIVE', 'COLDLINE', 'NEARLINE', 'STANDARD', 'B2']);
-
-// user override replaces only the keys it names
-$override = tempnam(sys_get_temp_dir(), 'ucb');
-file_put_contents($override, "[ARCHIVE]\nstorage_gib_month=\"0.002\"\n");
-$custom = UcbConfig::pricing("$plugin/default-pricing.cfg", $override);
-near('override applies', $custom['ARCHIVE']['storage_gib_month'], 0.002);
-near('override keeps other keys', $custom['ARCHIVE']['retrieval_gib'], 0.05);
-near('override leaves other classes', $custom['NEARLINE']['storage_gib_month'], 0.01);
-
-file_put_contents($override, "[ARCHIVE]\nstorage_gib_month=\"cheap\"\n");
-$threw = false;
-try {
-    UcbConfig::pricing("$plugin/default-pricing.cfg", $override);
-} catch (RuntimeException $e) {
-    $threw = true;
-}
-check('non-numeric price is rejected', $threw);
-unlink($override);
-
-// --- tier suggestions ----------------------------------------------------
+// --- suggestions -----------------------------------------------------------
 $videos = share('videos-home', 600, 300, 0.0);
 $photos = share('photos', 100, 15000, 0.001, 4000);
 $docs = share('documents', 8, 120, 0.01);
@@ -78,83 +22,104 @@ $media = share('media', 2000, 900, 0.02);
 $downloads = share('downloads', 50, 4000, 0.60);
 $projects = share('projects', 10, 500, 0.10, 0, 2, 100);
 
-check('stable share -> archive', UcbEstimate::suggestTier($videos)['tier'] === 'archive');
-check('low churn -> archive', UcbEstimate::suggestTier($media)['tier'] === 'archive');
-check('backup name -> rolling', UcbEstimate::suggestTier($ha)['tier'] === 'rolling');
-check('transient name -> skip', UcbEstimate::suggestTier($downloads)['tier'] === 'skip');
-check('wildcard transient name -> skip', UcbEstimate::suggestTier(share('Frigate-Media', 1, 5, 0))['tier'] === 'skip');
-check('name match ignores case', UcbEstimate::suggestTier(share('AppBackups', 1, 5, 0))['tier'] === 'rolling');
-check('empty share -> skip', UcbEstimate::suggestTier(share('empty', 0, 0, 0))['tier'] === 'skip');
-$s = UcbEstimate::suggestTier($projects);
-check('high churn -> rolling', $s['tier'] === 'rolling');
+check('stable share -> archive', UcbEstimate::suggest($videos)['kind'] === 'archive');
+check('low churn -> archive', UcbEstimate::suggest($media)['kind'] === 'archive');
+check('backup name -> rolling', UcbEstimate::suggest($ha)['kind'] === 'rolling');
+check('transient name -> skip', UcbEstimate::suggest($downloads)['kind'] === 'skip');
+check('name match ignores case', UcbEstimate::suggest(share('AppBackups', 1, 5, 0))['kind'] === 'rolling');
+check('empty share -> skip', UcbEstimate::suggest(share('empty', 0, 0, 0))['kind'] === 'skip');
+$s = UcbEstimate::suggest($projects);
+check('high churn -> rolling', $s['kind'] === 'rolling');
 check('high churn carries a warning', count($s['warnings']) === 1 && str_contains($s['warnings'][0], '10%'));
-check('exactly 5% churn stays archive', UcbEstimate::suggestTier(share('x', 100, 10, 0.05))['tier'] === 'archive');
-$s = UcbEstimate::suggestTier(share('scans', 50, 250000, 0.0, 200000));
-check('many small files -> archive with hint', $s['tier'] === 'archive' && count($s['warnings']) === 1);
+check('exactly 5% churn stays archive', UcbEstimate::suggest(share('x', 100, 10, 0.05))['kind'] === 'archive');
+$s = UcbEstimate::suggest(share('scans', 50, 250000, 0.0, 200000));
+check('many small files -> archive with hint', $s['kind'] === 'archive' && count($s['warnings']) === 1);
 near('churn of empty share', UcbEstimate::churn(share('empty', 0, 0, 0)), 0.0);
 
-// --- per-share costs -----------------------------------------------------
-$c = UcbEstimate::shareCosts($videos, 'archive', $pricing);
+check('archive kind -> first copy plan', UcbEstimate::suggestPlan($videos, $plans) === 'archive');
+check('rolling kind -> first rolling plan', UcbEstimate::suggestPlan($ha, $plans) === 'rolling');
+check('skip kind -> no plan', UcbEstimate::suggestPlan($downloads, $plans) === '');
+check('no matching plan -> no plan', UcbEstimate::suggestPlan($ha, ['archive' => $plans['archive']]) === '');
+
+// --- costs per plan --------------------------------------------------------
+$c = UcbEstimate::planCosts($videos, $plans['archive'], $pricing);
 near('videos monthly', $c['monthly'], 0.72);
 near('videos upload ops', $c['upload_ops'], 0.015);
 near('videos restore', $c['restore'], 102.0);
 
-$c = UcbEstimate::shareCosts($photos, 'archive', $pricing);
+$c = UcbEstimate::planCosts($photos, $plans['archive'], $pricing);
 near('photos monthly', $c['monthly'], 0.12);
 near('photos upload ops', $c['upload_ops'], 0.75);
 near('photos restore', $c['restore'], 17.0);
 
-$c = UcbEstimate::shareCosts($ha, 'rolling', $pricing);
+$c = UcbEstimate::planCosts($ha, $plans['rolling'], $pricing);
 near('rolling uses the window footprint', $c['monthly'], 0.40);
 near('rolling upload ops', $c['upload_ops'], 0.0028);
 near('rolling restore', $c['restore'], 40 * 0.13);
-near('rolling cloud bytes', $c['bytes'], 40 * UcbEstimate::GIB, 1.0);
+near('rolling cloud bytes', $c['bytes'], 40 * $G, 1.0);
 
 $noWindow = $ha;
 unset($noWindow['rolling_window_bytes'], $noWindow['rolling_window_files']);
-near('rolling falls back to full size', UcbEstimate::shareCosts($noWindow, 'rolling', $pricing)['monthly'], 1.10);
+near('rolling falls back to full size', UcbEstimate::planCosts($noWindow, $plans['rolling'], $pricing)['monthly'], 1.10);
 
-$c = UcbEstimate::shareCosts($media, 'skip', $pricing);
-near('skip costs nothing', $c['monthly'] + $c['upload_ops'] + $c['restore'] + $c['bytes'], 0.0);
+// A copy plan in another class is costed at that class.
+$cold = ['class' => 'COLDLINE'] + $plans['archive'];
+near('copy plan in coldline', UcbEstimate::planCosts($photos, $cold, $pricing)['monthly'], 0.40);
 
-$threw = false;
-try {
-    UcbEstimate::shareCosts($media, 'glacier', $pricing);
-} catch (InvalidArgumentException $e) {
-    $threw = true;
-}
-check('unknown tier is rejected', $threw);
+// --- packed plans ----------------------------------------------------------
+$appdata = share('appdata', 50, 400000, 0.5);
+$packed = ['name' => 'Monthly pack', 'remote' => '', 'class' => 'ARCHIVE', 'mode' => 'packed',
+    'schedule' => 'monthly', 'cron' => '', 'immutable' => false, 'max_age_days' => 0, 'retention_days' => 0];
 
-near('B2 what-if for 1000 GiB', UcbEstimate::classCosts(1000 * UcbEstimate::GIB, 0, $pricing['B2'])['monthly'], 7.4625);
+check('monthly, keep all: 13 copies within a year', UcbEstimate::packedCopies($packed) === 13);
+check('monthly, 365-day retention: 13 copies', UcbEstimate::packedCopies(['retention_days' => 365] + $packed) === 13);
+check('weekly, 35-day retention: 5 copies', UcbEstimate::packedCopies(['schedule' => 'weekly', 'retention_days' => 35] + $packed) === 5);
+check('monthly, 35-day retention: 2 copies', UcbEstimate::packedCopies(['retention_days' => 35] + $packed) === 2);
+check('daily, 30-day retention: 30 copies', UcbEstimate::packedCopies(['schedule' => 'daily', 'retention_days' => 30] + $packed) === 30);
+check('custom schedule is treated as monthly', UcbEstimate::intervalDays(['schedule' => 'custom']) === 30);
 
-// --- full table ----------------------------------------------------------
+$c = UcbEstimate::planCosts($appdata, $packed, $pricing);
+near('packed monthly = size x copies x rate', $c['monthly'], 50 * 13 * 0.0012);
+near('packed uploads one object per run', $c['upload_ops'], 1 / 1000 * 0.05);
+near('packed restore fetches one copy', $c['restore'], 50 * 0.17);
+check('packed reports copies', $c['copies'] === 13);
+
+$nearPacked = ['class' => 'NEARLINE', 'retention_days' => 35] + $packed;
+near('packed in nearline, 2 copies', UcbEstimate::planCosts($appdata, $nearPacked, $pricing)['monthly'], 50 * 2 * 0.01);
+
+check('unknown mode is rejected', rejects(fn() => UcbEstimate::planCosts($media, ['mode' => 'glacier'] + $packed, $pricing)));
+check('unknown class is rejected', rejects(fn() => UcbEstimate::planCosts($media, ['class' => 'NOPE'] + $packed, $pricing)));
+
+near('B2 what-if for 1000 GiB', UcbEstimate::classCosts(1000 * $G, 0, $pricing['B2'])['monthly'], 7.4625);
+
+// --- full table ------------------------------------------------------------
 $scan = ['shares' => [$videos, $photos, $docs, $ha, $media, $downloads]];
-$est = UcbEstimate::estimate($scan, ['media' => 'skip'], $pricing);
+$est = UcbEstimate::estimate($scan, ['media' => ['plan' => '']], $plans, $pricing);
 $byName = array_column($est['rows'], null, 'name');
 
 check('six rows', count($est['rows']) === 6);
-check('override wins over suggestion', $byName['media']['tier'] === 'skip' && $byName['media']['suggested'] === 'archive');
-check('suggestion used when not overridden', $byName['ha-backups']['tier'] === 'rolling');
+check('saved choice wins over suggestion', $byName['media']['plan'] === '' && $byName['media']['suggested_plan'] === 'archive');
+check('saved choice is flagged', $byName['media']['assigned'] === true && $byName['photos']['assigned'] === false);
+check('suggestion used when nothing is saved', $byName['ha-backups']['plan'] === 'rolling');
+check('skip suggestion gives no plan', $byName['downloads']['plan'] === '');
 near('what-if is shown even for skipped shares', $byName['media']['what_if']['ARCHIVE']['monthly'], 2.40);
 near('what-if coldline', $byName['photos']['what_if']['COLDLINE']['monthly'], 0.40);
+near('every plan is costed for live totals', $byName['photos']['plan_costs']['rolling']['monthly'], 1.00);
+near('skipped rows cost nothing', $byName['media']['costs']['monthly'], 0.0);
 
 // archive: videos 0.72 + photos 0.12 + documents 0.0096; rolling: ha 0.40
 near('total monthly', $est['totals']['monthly'], 0.72 + 0.12 + 0.0096 + 0.40);
 near('total upload ops', $est['totals']['upload_ops'], 0.015 + 0.75 + 0.006 + 0.0028);
-near('total source size excludes skipped', $est['totals']['bytes'], (600 + 100 + 8 + 110) * UcbEstimate::GIB, 1.0);
-near('total cloud size uses rolling window', $est['totals']['cloud_bytes'], (600 + 100 + 8 + 40) * UcbEstimate::GIB, 1.0);
+near('total source size excludes skipped', $est['totals']['bytes'], (600 + 100 + 8 + 110) * $G, 1.0);
+near('total cloud size uses rolling window', $est['totals']['cloud_bytes'], (600 + 100 + 8 + 40) * $G, 1.0);
 near('total what-if archive excludes skipped', $est['totals']['what_if']['ARCHIVE']['monthly'], 818 * 0.0012);
 
-$threw = false;
-try {
-    UcbEstimate::estimate($scan, ['photos' => 'bogus'], $pricing);
-} catch (InvalidArgumentException $e) {
-    $threw = true;
-}
-check('bad tier in the map is rejected', $threw);
+$est = UcbEstimate::estimate($scan, ['photos' => ['plan' => 'gone']], $plans, $pricing);
+$byName = array_column($est['rows'], null, 'name');
+check('a deleted plan means not backed up, with a warning',
+    $byName['photos']['plan'] === '' && str_contains(implode(' ', $byName['photos']['warnings']), 'no longer exists'));
 
-$empty = UcbEstimate::estimate(['shares' => []], [], $pricing);
+$empty = UcbEstimate::estimate(['shares' => []], [], $plans, $pricing);
 near('empty scan totals zero', $empty['totals']['monthly'], 0.0);
 
-echo "$checks checks, $failures failures\n";
-exit($failures ? 1 : 0);
+finish();

@@ -5,20 +5,21 @@
  *
  * A "share" is one entry of the scanner's JSON (see scripts/scan.sh).
  * A "pricing table" maps a storage class name to its rates (see default-pricing.cfg).
+ * A "plan" says where and how a share is uploaded (see UcbConfig::normalizePlan).
  */
 final class UcbEstimate
 {
     public const GIB = 1073741824;
 
-    /** Storage class used by each tier. Tier "skip" uploads nothing. */
-    public const TIER_CLASS = ['archive' => 'ARCHIVE', 'rolling' => 'NEARLINE'];
+    public const MODES = ['copy', 'rolling', 'packed'];
 
-    public const TIERS = ['archive', 'rolling', 'skip'];
+    /** Days between runs for the named schedules. */
+    public const SCHEDULE_DAYS = ['daily' => 1, 'weekly' => 7, 'monthly' => 30];
 
-    /** Share-name patterns (lower case) that suggest transient data. */
-    public const TRANSIENT_NAMES = ['taildrop', 'frigate*', 'downloads', 'tmp', 'temp', 'cache'];
+    /** Share-name patterns (lower case) that suggest temporary data. */
+    public const TRANSIENT_NAMES = ['downloads', 'tmp', 'temp', 'cache', 'incoming', 'transcode'];
 
-    /** Above this fraction of bytes changed in 30 days, Archive is a poor fit. */
+    /** Above this fraction of bytes changed in 30 days, add-only storage is a poor fit. */
     public const CHURN_THRESHOLD = 0.05;
 
     public const MANY_SMALL_FILES = 100000;
@@ -39,38 +40,104 @@ final class UcbEstimate
     }
 
     /**
-     * Suggest a tier for a share.
+     * Suggest what kind of plan suits a share: 'archive' (stable data, add-only),
+     * 'rolling' (changes often), or 'skip'.
      *
-     * @return array{tier:string, reason:string, warnings:list<string>}
+     * @return array{kind:string, reason:string, warnings:list<string>}
      */
-    public static function suggestTier(array $share): array
+    public static function suggest(array $share): array
     {
         $name = strtolower((string)($share['name'] ?? ''));
         $churn = self::churn($share);
         $warnings = [];
 
         if ((int)($share['files'] ?? 0) === 0) {
-            return ['tier' => 'skip', 'reason' => 'empty share', 'warnings' => []];
+            return ['kind' => 'skip', 'reason' => 'empty share', 'warnings' => []];
         }
         foreach (self::TRANSIENT_NAMES as $pattern) {
             if (fnmatch($pattern, $name)) {
-                return ['tier' => 'skip', 'reason' => 'name suggests temporary data', 'warnings' => []];
+                return ['kind' => 'skip', 'reason' => 'name suggests temporary data', 'warnings' => []];
             }
         }
         if (str_contains($name, 'backup')) {
-            return ['tier' => 'rolling', 'reason' => 'name suggests rotating backups', 'warnings' => []];
+            return ['kind' => 'rolling', 'reason' => 'name suggests rotating backups', 'warnings' => []];
         }
         if ($churn > self::CHURN_THRESHOLD) {
             $warnings[] = sprintf(
-                '%.0f%% of this share changed in the last 30 days. In Archive, every overwritten file is billed for a full year.',
+                '%.0f%% of this share changed in the last 30 days. In an archive class, every overwritten file is billed for the full minimum duration.',
                 $churn * 100
             );
-            return ['tier' => 'rolling', 'reason' => 'changes often', 'warnings' => $warnings];
+            return ['kind' => 'rolling', 'reason' => 'changes often', 'warnings' => $warnings];
         }
         if ((int)($share['small_files'] ?? 0) > self::MANY_SMALL_FILES) {
-            $warnings[] = 'Many small files: consider a one-time tarball of finished subfolders to cut upload fees.';
+            $warnings[] = 'Many small files: upload fees are per file. A packed plan, or a one-time tarball of finished subfolders, would cut them.';
         }
-        return ['tier' => 'archive', 'reason' => 'stable data', 'warnings' => $warnings];
+        return ['kind' => 'archive', 'reason' => 'stable data', 'warnings' => $warnings];
+    }
+
+    /**
+     * Pick the plan id that matches a suggestion: the first 'copy' plan for
+     * stable data, the first 'rolling' plan for changing data. '' means skip.
+     */
+    public static function suggestPlan(array $share, array $plans): string
+    {
+        $kind = self::suggest($share)['kind'];
+        $mode = ['archive' => 'copy', 'rolling' => 'rolling'][$kind] ?? null;
+        if ($mode === null) {
+            return '';
+        }
+        foreach ($plans as $id => $plan) {
+            if (($plan['mode'] ?? '') === $mode) {
+                return (string)$id;
+            }
+        }
+        return '';
+    }
+
+    /** Days between runs of a plan. Custom schedules are assumed monthly. */
+    public static function intervalDays(array $plan): int
+    {
+        return self::SCHEDULE_DAYS[$plan['schedule'] ?? ''] ?? 30;
+    }
+
+    /**
+     * How many complete copies a packed plan holds in the cloud once it has
+     * been running for a while. With no retention, this is one year's worth.
+     */
+    public static function packedCopies(array $plan): int
+    {
+        $interval = self::intervalDays($plan);
+        $retention = (int)($plan['retention_days'] ?? 0);
+        $days = $retention > 0 ? $retention : 365;
+        return max(1, (int)ceil($days / $interval));
+    }
+
+    /**
+     * What a plan keeps in the cloud for this share.
+     *
+     * @return array{bytes:float, files:float, copies:int}
+     */
+    public static function footprint(array $share, array $plan): array
+    {
+        $bytes = (float)($share['bytes'] ?? 0);
+        $files = (float)($share['files'] ?? 0);
+        switch ($plan['mode'] ?? '') {
+            case 'copy':
+                return ['bytes' => $bytes, 'files' => $files, 'copies' => 1];
+            case 'rolling':
+                if (isset($share['rolling_window_bytes'])) {
+                    return [
+                        'bytes' => (float)$share['rolling_window_bytes'],
+                        'files' => (float)($share['rolling_window_files'] ?? 0),
+                        'copies' => 1,
+                    ];
+                }
+                return ['bytes' => $bytes, 'files' => $files, 'copies' => 1];
+            case 'packed':
+                $copies = self::packedCopies($plan);
+                return ['bytes' => $bytes * $copies, 'files' => (float)$copies, 'copies' => $copies];
+        }
+        throw new InvalidArgumentException('unknown plan mode: ' . ($plan['mode'] ?? ''));
     }
 
     /**
@@ -89,58 +156,44 @@ final class UcbEstimate
     }
 
     /**
-     * Bytes and files that a tier keeps in the cloud for this share.
-     * Rolling keeps only what falls inside the bucket's lifecycle window.
+     * Cost of one share under one plan.
+     *   monthly     steady-state storage cost
+     *   upload_ops  operation fees for the first upload
+     *   restore     retrieval + egress to bring one complete copy back
      *
-     * @return array{bytes:float, files:float}
+     * @return array{monthly:float, upload_ops:float, restore:float, bytes:float, files:float, copies:int}
      */
-    public static function footprint(array $share, string $tier): array
+    public static function planCosts(array $share, array $plan, array $pricing): array
     {
-        if ($tier === 'skip') {
-            return ['bytes' => 0.0, 'files' => 0.0];
-        }
-        if ($tier === 'rolling' && isset($share['rolling_window_bytes'])) {
-            return [
-                'bytes' => (float)$share['rolling_window_bytes'],
-                'files' => (float)($share['rolling_window_files'] ?? 0),
-            ];
-        }
-        return ['bytes' => (float)($share['bytes'] ?? 0), 'files' => (float)($share['files'] ?? 0)];
-    }
-
-    /**
-     * Cost of one share in one tier.
-     *
-     * @return array{monthly:float, upload_ops:float, restore:float, bytes:float, files:float}
-     */
-    public static function shareCosts(array $share, string $tier, array $pricing): array
-    {
-        $fp = self::footprint($share, $tier);
-        if ($tier === 'skip') {
-            return ['monthly' => 0.0, 'upload_ops' => 0.0, 'restore' => 0.0] + $fp;
-        }
-        if (!isset(self::TIER_CLASS[$tier])) {
-            throw new InvalidArgumentException("unknown tier: $tier");
-        }
-        $class = self::TIER_CLASS[$tier];
+        $class = (string)($plan['class'] ?? '');
         if (!isset($pricing[$class])) {
             throw new InvalidArgumentException("no pricing for storage class: $class");
         }
-        return self::classCosts($fp['bytes'], $fp['files'], $pricing[$class]) + $fp;
+        $fp = self::footprint($share, $plan);
+        $costs = self::classCosts($fp['bytes'], $fp['files'], $pricing[$class]);
+        if ($fp['copies'] > 1) {
+            // A restore fetches one copy, and the first run uploads one object.
+            $costs['restore'] /= $fp['copies'];
+            $costs['upload_ops'] /= $fp['copies'];
+        }
+        return $costs + $fp;
     }
 
     /**
      * Build the estimate table.
      *
-     * @param array $scan    decoded scanner JSON
-     * @param array $tierMap share name => chosen tier; shares not listed use the suggestion
-     * @param array $pricing pricing table
+     * @param array $scan        decoded scanner JSON
+     * @param array $assignments share name => ['plan' => plan id or '' for skip]; shares
+     *                           not listed use the suggestion
+     * @param array $plans       plan id => plan
+     * @param array $pricing     pricing table
      * @return array{rows:list<array>, totals:array, classes:list<string>}
      */
-    public static function estimate(array $scan, array $tierMap, array $pricing): array
+    public static function estimate(array $scan, array $assignments, array $plans, array $pricing): array
     {
         $classes = array_keys($pricing);
         $zero = ['monthly' => 0.0, 'upload_ops' => 0.0, 'restore' => 0.0];
+        $skip = $zero + ['bytes' => 0.0, 'files' => 0.0, 'copies' => 0];
         $totals = ['bytes' => 0.0, 'files' => 0.0, 'cloud_bytes' => 0.0, 'what_if' => []] + $zero;
         foreach ($classes as $class) {
             $totals['what_if'][$class] = $zero;
@@ -148,13 +201,28 @@ final class UcbEstimate
 
         $rows = [];
         foreach (($scan['shares'] ?? []) as $share) {
-            $suggestion = self::suggestTier($share);
             $name = (string)$share['name'];
-            $tier = $tierMap[$name] ?? $suggestion['tier'];
-            if (!in_array($tier, self::TIERS, true)) {
-                throw new InvalidArgumentException("unknown tier for share $name: $tier");
+            $suggestion = self::suggest($share);
+            $suggestedPlan = self::suggestPlan($share, $plans);
+            $warnings = $suggestion['warnings'];
+
+            if (isset($assignments[$name]) && array_key_exists('plan', $assignments[$name])) {
+                $planId = (string)$assignments[$name]['plan'];
+                $assigned = true;
+                if ($planId !== '' && !isset($plans[$planId])) {
+                    $warnings[] = "Assigned plan \"$planId\" no longer exists; this share is not being backed up.";
+                    $planId = '';
+                }
+            } else {
+                $planId = $suggestedPlan;
+                $assigned = false;
             }
-            $costs = self::shareCosts($share, $tier, $pricing);
+
+            $planCosts = [];
+            foreach ($plans as $id => $plan) {
+                $planCosts[$id] = self::planCosts($share, $plan, $pricing);
+            }
+            $costs = $planId === '' ? $skip : $planCosts[$planId];
 
             $whatIf = [];
             foreach ($classes as $class) {
@@ -168,15 +236,18 @@ final class UcbEstimate
                 'small_files' => (int)($share['small_files'] ?? 0),
                 'changed_30d_bytes' => (float)($share['changed_30d_bytes'] ?? 0),
                 'churn' => self::churn($share),
-                'suggested' => $suggestion['tier'],
+                'suggested_kind' => $suggestion['kind'],
+                'suggested_plan' => $suggestedPlan,
                 'reason' => $suggestion['reason'],
-                'warnings' => $suggestion['warnings'],
-                'tier' => $tier,
+                'warnings' => $warnings,
+                'plan' => $planId,
+                'assigned' => $assigned,
                 'costs' => $costs,
+                'plan_costs' => $planCosts,
                 'what_if' => $whatIf,
             ];
 
-            if ($tier === 'skip') {
+            if ($planId === '') {
                 continue;
             }
             $totals['bytes'] += (float)$share['bytes'];

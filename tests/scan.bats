@@ -133,11 +133,11 @@ q() {
   [[ "$output" == *"photos"* ]]
 }
 
-@test "estimate.php --json and --tier" {
+@test "estimate.php --json and --plan" {
   scan
   export CB_CONFIG_DIR="$BATS_TEST_TMPDIR/config"
-  run php "$PLUG/scripts/estimate.php" --json --tier photos=skip "$OUT"
+  run php "$PLUG/scripts/estimate.php" --json --plan photos=skip "$OUT"
   [ "$status" -eq 0 ]
-  [ "$(jq -r '.rows[] | select(.name=="photos") | .tier' <<<"$output")" = "skip" ]
-  [ "$(jq -r '.rows[] | select(.name=="photos") | .suggested' <<<"$output")" = "archive" ]
+  [ "$(jq -r '.rows[] | select(.name=="photos") | .plan' <<<"$output")" = "" ]
+  [ "$(jq -r '.rows[] | select(.name=="photos") | .suggested_plan' <<<"$output")" = "archive" ]
 }

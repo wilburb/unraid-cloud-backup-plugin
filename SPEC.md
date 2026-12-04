@@ -112,8 +112,9 @@ scattered through the code.
                ▼                                                            ▼
   /boot/config/plugins/unraid-cloud-backup-plugin/                         /usr/local/emhttp/plugins/unraid-cloud-backup-plugin/
     unraid-cloud-backup-plugin.cfg         (global settings)                 scripts/
-    shares.cfg            (per-share tier map)                lib.sh        shared helpers
-    pricing.cfg           (pricing table)                     scan.sh       → JSON per share
+    shares.json           (per-share plan + excludes)             lib.sh        shared helpers
+    plans.json            (backup plans)         
+    pricing.cfg           (pricing overrides)                 scan.sh       → JSON per share
     unraid-cloud-backup-plugin.cron        (generated)                         run.sh        → executes jobs
     history.jsonl         (one line per run, capped)          estimate.php  → cost math
                                                               event/stopping_svcs
@@ -134,7 +135,43 @@ crypt remote. A share's tier then just selects a remote. Benefits:
 - Lifecycle rules (for example Nearline delete after 35 days) apply per bucket.
 - Pricing and minimum-duration logic map cleanly: tier → bucket → remote.
 
-### Tiers in v1
+### Backup plans (supersede the fixed tiers)
+
+Decided 2026-12-04. Where the rest of this document says "tier", read "plan". The two tiers below
+survive as the two default plans; users can edit them and add their own.
+
+A **plan** is defined in the web interface and stored in `plans.json` on the flash drive:
+
+| Field | Meaning |
+|---|---|
+| `name` | Label shown in the interface |
+| `remote` | rclone remote to upload to (chosen on the Schedule & Remotes tab) |
+| `class` | Storage class of that remote's bucket; selects the pricing row (`ARCHIVE`, `COLDLINE`, `NEARLINE`, `STANDARD`, `B2`, or a user-added class) |
+| `mode` | `copy`: add-only upload of every file. `rolling`: upload files newer than `max_age_days`; the bucket deletes at `retention_days`. `packed`: tar the folder into one archive file per run and upload that |
+| `schedule` | `daily`, `weekly`, `monthly`, or `custom` with a cron expression. Each plan has its own schedule |
+| `immutable` | `copy` mode only: refuse to overwrite a file that already exists remotely |
+| `max_age_days`, `retention_days` | `rolling`: max-age must be less than retention. `packed`: retention is how long each archive is kept (0 = keep all) |
+
+Each share (later: a folder inside a share) is **assigned** a plan or left unprotected. Assignments
+and per-share exclude patterns are stored in `shares.json`. A share with no saved assignment shows
+the suggested plan.
+
+Rules:
+
+- A plan's `retention_days` may not be shorter than its class's minimum storage duration; that would
+  bill early-deletion fees on every object.
+- `packed` uploads a complete new copy each run. The estimator multiplies the size by the number of
+  copies held: `retention_days / schedule interval`, or one year's worth when retention is 0.
+- `packed` streams `tar` straight to the remote, so it needs no local scratch space. An interrupted
+  upload starts again. It does not stop containers or VMs; the interface warns that files in use may
+  be inconsistent and points to the Appdata Backup plugin, whose output folder suits a `rolling` plan.
+- Nothing is ever deleted by the plugin. Retention is enforced by the bucket's lifecycle rule
+  (Terraform), and the interface shows what rule each plan expects.
+
+Build order: `copy` and `rolling` run in Phase 3; `packed` is costed from Phase 2 and runs in Phase 3
+after the other two work.
+
+### Default plans (formerly "tiers in v1")
 
 | Tier       | Bucket default | Lifecycle            | rclone mode                     | Typical use |
 |------------|----------------|----------------------|---------------------------------|-------------|
@@ -298,7 +335,7 @@ Static help with copy-paste commands:
 - Restore UI / remote file browser.
 - Providers other than GCS (B2 and S3 Deep Archive come next; the pricing-table design must allow them).
 - Snapshot/versioned backups (that's restic/Backrest territory; Cloud Backup is an add-only archive).
-- Automatic tarballing of finished folders.
+- Automatic tarballing of finished subfolders inside a `copy` share (the `packed` plan mode covers whole folders).
 - Reading actual GCP billing data.
 
 ---

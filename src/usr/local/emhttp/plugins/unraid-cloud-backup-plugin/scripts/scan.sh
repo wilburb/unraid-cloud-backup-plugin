@@ -68,6 +68,13 @@ if ((${#shares[@]} == 0)); then
 fi
 
 mkdir -p "$CB_TMP_DIR"
+
+# One scan at a time. The pid lets the web interface tell a running scan from a dead one.
+exec 9>"$CB_TMP_DIR/scan.lock"
+if command -v flock >/dev/null 2>&1; then
+  flock -n 9 || cb_die "another scan is already running"
+fi
+printf '%s\n' "$$" >"$CB_TMP_DIR/scan.pid"
 PROGRESS="$CB_TMP_DIR/scan.progress"
 NOW="$(date +%s)"
 

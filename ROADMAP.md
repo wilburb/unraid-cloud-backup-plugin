@@ -15,5 +15,5 @@
 - Providers other than Google Cloud Storage. Backblaze B2 and S3 Glacier Deep Archive come next;
   the pricing table is designed to take them.
 - Snapshot or versioned backups. That is restic/Backrest territory; this plugin is an add-only archive.
-- Automatic tarballing of finished folders with many small files.
+- Automatic tarballing of finished subfolders inside a share (the packed plan mode covers whole folders).
 - Reading actual GCP billing data.

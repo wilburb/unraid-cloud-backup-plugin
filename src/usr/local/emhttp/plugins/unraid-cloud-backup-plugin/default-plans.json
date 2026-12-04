@@ -1,0 +1,24 @@
+{
+  "archive": {
+    "name": "Archive",
+    "remote": "",
+    "class": "ARCHIVE",
+    "mode": "copy",
+    "schedule": "weekly",
+    "cron": "",
+    "immutable": true,
+    "max_age_days": 0,
+    "retention_days": 0
+  },
+  "rolling": {
+    "name": "Rolling backups",
+    "remote": "",
+    "class": "NEARLINE",
+    "mode": "rolling",
+    "schedule": "daily",
+    "cron": "",
+    "immutable": false,
+    "max_age_days": 8,
+    "retention_days": 35
+  }
+}
