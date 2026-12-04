@@ -309,6 +309,26 @@ Hard rules (enforce them in code and in tests):
 - Dry run = same command with `--dry-run`. Report how many files and bytes would upload and the
   delta cost (ops fee + added monthly).
 
+### 4.3 and 4.4 as built (Phase 3)
+
+Where this differs from the text above, this is what the code does:
+
+- The tab is `UCB.Run.page`, titled "Remotes and Schedule". Each **plan** gets a remote; the schedule
+  itself is part of the plan (Shares and Plans tab). Presets run at 02:00 (daily, Sundays, the 1st).
+- A remote that is not a crypt remote is allowed but flagged ("files would be stored unencrypted"),
+  and the provider underneath is not restricted to Google Cloud Storage.
+- Schedules are off until the user ticks "Run plans on their schedules". The cron file has one line
+  per plan that has a remote: `run.sh --wait --plan <id>`. `--wait` queues behind a running job.
+- Only shares with a **saved** plan are uploaded. A suggested plan is never acted on.
+- `run.sh` leaves JSON to `scripts/runner.php` (job list, log parsing, history), so it needs no `jq`.
+- One rclone log per share: `/tmp/unraid-cloud-backup-plugin/run-<timestamp>.<n>.log`, kept a week.
+- Packed plans stream `tar` into `rclone rcat <remote>:_packed/<share>/<share>-<timestamp>.tar`
+  (uncompressed). A packed dry run reports the folder size without reading the remote.
+- Run status is `ok`, `warning` (conflicts, or some shares failed), `failed` (pre-flight or every
+  share failed), or `interrupted`. Dry runs write no history line and send no notification.
+- Global settings (rclone config path, bandwidth limit, transfers, checkers, schedules on/off) live
+  in `settings.json`, not a `.cfg` file.
+
 ### 4.5 History tab
 
 - Table from `history.jsonl`: date, status, files and bytes uploaded, added $/mo, duration, and a link
