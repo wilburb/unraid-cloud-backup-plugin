@@ -22,8 +22,11 @@ cp -R "$ROOT/src/." "$STAGE/"
 find "$STAGE" -type d -exec chmod 755 {} +
 find "$STAGE" -type f -exec chmod 644 {} +
 PLUGDIR="$STAGE/usr/local/emhttp/plugins/$PLUGIN"
-find "$PLUGDIR/scripts" "$PLUGDIR/event" -type f ! -name '.gitkeep' -exec chmod 755 {} +
-find "$STAGE" -name '.gitkeep' -delete
+for d in scripts event; do
+  if [[ -d "$PLUGDIR/$d" ]]; then
+    find "$PLUGDIR/$d" -type f -exec chmod 755 {} +
+  fi
+done
 
 PKG="$OUT/$PLUGIN-$VERSION-noarch-1.txz"
 tar --force-local --owner=0 --group=0 --numeric-owner -C "$STAGE" -cJf "$PKG" .
