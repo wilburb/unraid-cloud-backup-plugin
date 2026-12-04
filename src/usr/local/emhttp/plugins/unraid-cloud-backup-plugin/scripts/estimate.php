@@ -77,7 +77,7 @@ printf("Scanned %s at %s\n\n", $scan['root'] ?? '?', $scan['scanned_at'] ?? '?')
 
 $head = ['Share', 'GiB', 'Files', 'Small', 'Chg 30d', 'Tier', '$/month', 'Upload $', 'Restore $'];
 foreach ($whatIfClasses as $class) {
-    $head[] = ucfirst(strtolower($class)) . '/mo';
+    $head[] = 'if ' . ($class === 'B2' ? 'B2' : ucfirst(strtolower($class)));
 }
 echo $line($head);
 echo str_repeat('-', $nameWidth + 12 * (count($head) - 1)), "\n";
@@ -108,8 +108,9 @@ foreach ($whatIfClasses as $class) {
 }
 echo $line($cells);
 
-echo "\nTotals cover shares that are not skipped. The right-hand columns show the monthly cost\n";
-echo "if all of each share were stored in that class. A rolling share is costed on the files\n";
+echo "\n\$/month is the cost in the tier shown in the Tier column. The \"if ...\" columns are for\n";
+echo "comparison only: the monthly cost if the whole share were stored in that class instead.\n";
+echo "Totals cover shares that are not skipped. A rolling share is costed on the files\n";
 printf("changed in the last %d days (what the bucket keeps).\n", $scan['rolling_days'] ?? 35);
 echo "Hardlinked files are counted once per link, which is how rclone uploads them.\n";
 
