@@ -18,6 +18,15 @@ provider "google" {
   region  = var.region
 }
 
+# The budget API bills its own calls to a "quota project". With a personal login
+# none is set by default, so name this project. Only the budget uses this provider.
+provider "google" {
+  alias                 = "budget"
+  project               = var.project_id
+  user_project_override = true
+  billing_project       = var.project_id
+}
+
 resource "random_id" "suffix" {
   byte_length = 3
 }
@@ -104,7 +113,10 @@ data "google_project" "this" {
   project_id = var.project_id
 }
 
+# Needs the Budget API enabled in the project first:
+#   gcloud services enable billingbudgets.googleapis.com --project <project id>
 resource "google_billing_budget" "monthly" {
+  provider        = google.budget
   count           = var.billing_account == "" ? 0 : 1
   billing_account = var.billing_account
   display_name    = "${var.name_prefix} monthly budget"

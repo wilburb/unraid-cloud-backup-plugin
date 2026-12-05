@@ -27,7 +27,7 @@ variable "rolling_delete_age_days" {
 }
 
 variable "billing_account" {
-  description = "Optional billing account ID. When set, a monthly budget alert is created."
+  description = "Optional billing account ID. When set, a monthly budget alert is created. Enable billingbudgets.googleapis.com in the project first."
   type        = string
   default     = ""
 }
