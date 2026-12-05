@@ -181,5 +181,6 @@ page or folder name.
   jQuery POSTs to `include/Actions.php` all work as described above.
 - Settings on the flash drive survive an Unraid OS update and reboot; the plugin is reinstalled from
   the flash drive at boot.
-- Not yet confirmed: `update_cron` picking up the generated cron file, the `notify` call, and the
+- The `notify` call works (normal and warning notifications seen after runs).
+- Not yet confirmed: `update_cron` picking up the generated cron file, and the
   `stopping_svcs` hook firing while a run is active.

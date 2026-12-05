@@ -26,8 +26,6 @@ rclone config create backup-archive crypt \
   `rclone config` avoids that.
 - `bucket_policy_only=true` is needed for buckets with uniform bucket-level access.
 - `no_check_bucket=true` stops rclone from trying to create the bucket and saves a list call.
-- UNVERIFIED: whether `gcs` is accepted as the type in place of `"google cloud storage"`. These
-  commands have not been run yet; confirm in Phase 3.
 - Obscured passwords in `rclone.conf` are reversible. Treat `rclone config dump` output as secret.
 
 ## `--immutable`
@@ -135,5 +133,9 @@ remotes on top.
 - `rclone rcat` through crypt accepts a stream of unknown length; the runner uses it for packed plans.
 - SIGTERM stops `rclone copy` promptly; the runner then records the run as interrupted.
 
-Still UNVERIFIED against real Google Cloud Storage: the `"google cloud storage"` remote type string in
-`config create`, `rcat` of a multi-GiB stream, and the create-only IAM roles.
+Confirmed against real Google Cloud Storage on Unraid 7.4.1 (2026-12-04): `config create` with the
+`"google cloud storage"` type and a service account file, a crypt remote over a bucket, `copy` with
+dry run, and an immutable conflict reported without overwriting.
+
+Still UNVERIFIED against real Google Cloud Storage: `--max-age` uploads to the rolling bucket,
+`rcat` of a multi-GiB stream, and the create-only IAM roles.
