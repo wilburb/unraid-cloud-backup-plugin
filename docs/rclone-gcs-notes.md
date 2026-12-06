@@ -137,5 +137,7 @@ Confirmed against real Google Cloud Storage on Unraid 7.4.1 (2026-12-04): `confi
 `"google cloud storage"` type and a service account file, a crypt remote over a bucket, `copy` with
 dry run, and an immutable conflict reported without overwriting.
 
-Still UNVERIFIED against real Google Cloud Storage: `--max-age` uploads to the rolling bucket,
-`rcat` of a multi-GiB stream, and the create-only IAM roles.
+Also confirmed there (2026-12-06): a rolling plan (`--max-age`) uploading to the rolling bucket,
+and stopping a run from the web interface part-way through an upload.
+
+Still UNVERIFIED against real Google Cloud Storage: `rcat` of a multi-GiB stream, and the create-only IAM roles.
