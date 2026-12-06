@@ -18,6 +18,7 @@
 .ucb .ucb-ok { color: #2a9d2a; }
 .ucb .ucb-note { max-width: 70em; opacity: .85; white-space: normal; line-height: 1.5; }
 .ucb .ucb-note li { margin: .3em 0; }
+.ucb .ucb-warn { opacity: 1; padding: 8px 12px; border-left: 4px solid #e68a00; }
 .ucb select, .ucb input[type=text], .ucb input[type=number], .ucb textarea { margin: 0; min-width: 0; max-width: none; }
 .ucb td select { width: auto; padding-right: 24px; }
 .ucb td input[type=button] { margin: 0; }

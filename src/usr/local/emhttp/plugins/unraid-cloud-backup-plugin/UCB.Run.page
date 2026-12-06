@@ -16,6 +16,13 @@ $ucb_url = '/plugins/unraid-cloud-backup-plugin';
     Shares and Plans tab are uploaded. The plugin only ever adds files to the cloud: it never
     removes or changes anything there or in your shares.
   </p>
+  <p class="ucb-note ucb-warn">
+    <b>Use at your own risk.</b> Uploads go to a cloud account that bills you, and the figures shown here are
+    estimates from a built-in price table, not your bill. A wrong plan, a share that changes more than expected,
+    or a bug can cost much more than the estimate, and archive storage classes bill each object for a minimum
+    period even if it is removed. Set a budget alert in your cloud account, do a dry run, start with one small
+    share, and check the bill after a few days. This plugin comes with no warranty.
+  </p>
   <p class="ucb-note" id="ucb-rclone-status"></p>
 
   <h3>Plans</h3>

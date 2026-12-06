@@ -24,6 +24,8 @@ archive storage stays cheap.
 > Before the first real upload: set a budget alert in your cloud account (the Terraform here can
 > create one), do a dry run, start with one small share, and look at the bill after a few days.
 
+Released under the [MIT licence](LICENSE), which also disclaims all warranty and liability.
+
 ## Why
 
 Archive-class cloud storage costs about $1.20 per TB per month, but it comes with rules that
