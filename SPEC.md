@@ -371,6 +371,14 @@ Static help with copy-paste commands:
     restore folder is a setting, must be inside a share or disk, and must already exist.
   - Confirmed against real Google Cloud Storage on 2026-12-06: browsing, listing versions,
     restoring several versions as copies, and downloading them.
+- "Add a remote" form on `UCB.Run.page` (supersedes "this version does not create remotes"):
+  - Adds a crypt remote over one Google Cloud Storage bucket, and the remote under it when a
+    service account key is uploaded (saved as `keys/<name>-gcs.json` on the flash drive).
+  - Only adds: an existing remote name or key file is refused, never changed.
+  - Passwords are encoded with `rclone obscure -` (stdin) and passed with `--no-obscure`, so the
+    passwords themselves are never command arguments. Replies never repeat the key or passwords.
+  - Buckets, lifecycle rules, and IAM stay outside the plugin; the form links to `terraform/`.
+  - UNVERIFIED on a real server: the form itself (the test suite covers it with a fake bucket).
 
 ---
 
