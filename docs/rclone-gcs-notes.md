@@ -140,4 +140,17 @@ dry run, and an immutable conflict reported without overwriting.
 Also confirmed there (2026-12-06): a rolling plan (`--max-age`) uploading to the rolling bucket,
 and stopping a run from the web interface part-way through an upload.
 
+Old versions (Terraform `archive_old_version_days`), confirmed there on 2026-12-06 with rclone 1.76.0:
+
+- A copy plan without `--immutable` overwrites a changed file, and with bucket versioning on the
+  replaced copy stays as a noncurrent generation (`gcloud storage ls -a` shows both).
+- rclone has **no** `--gcs-versions` flag; it cannot list or read noncurrent generations. Old
+  versions are restored with `gcloud`, then read through the crypt remote as usual.
+- Restore in place: `rclone cryptdecode --reverse REMOTE: share/path` gives the encrypted object
+  name, `gcloud storage ls -a -l gs://BUCKET/ENCRYPTED` lists its generations with size and time,
+  and `gcloud storage cp "gs://BUCKET/ENCRYPTED#GENERATION" "gs://BUCKET/ENCRYPTED"` makes that
+  generation current again (the copy it replaces becomes noncurrent). The crypt remote then
+  decrypts it normally.
+- An empty file is a 32-byte object through crypt (the header only).
+
 Still UNVERIFIED against real Google Cloud Storage: `rcat` of a multi-GiB stream, and the create-only IAM roles.
