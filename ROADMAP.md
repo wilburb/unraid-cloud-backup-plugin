@@ -9,8 +9,8 @@
   notifications tested against real buckets; packed plans, schedules, and the array-stop hook are
   covered by the test suite only)
 - [ ] Phase 4: history, cloud footprint, restore tab (browse the cloud copy, list a file's old
-  versions, restore one as a copy), help, polish (built; History and Help seen working on a real
-  server; the Restore tab and an unattended scheduled run are still to be confirmed; README
+  versions, restore one as a copy), help, polish (built; History, Restore, and Help seen working on a
+  real server and real buckets; an unattended scheduled run is still to be confirmed; README
   screenshots still to do)
 
 ## Not in v1

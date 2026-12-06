@@ -369,7 +369,8 @@ Static help with copy-paste commands:
     replace an existing object. The plugin stays add-only. Cost shown first (`versionCopyCosts`).
   - Download: `rclone copy`/`copyto --ignore-existing` into `<restore folder>/<remote>/<path>`. The
     restore folder is a setting, must be inside a share or disk, and must already exist.
-  - UNVERIFIED against real Google Cloud Storage: the API calls (tested against a fake network only).
+  - Confirmed against real Google Cloud Storage on 2026-12-06: browsing, listing versions,
+    restoring several versions as copies, and downloading them.
 
 ---
 

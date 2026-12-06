@@ -152,5 +152,9 @@ Old versions (Terraform `archive_old_version_days`), confirmed there on 2026-12-
   generation current again (the copy it replaces becomes noncurrent). The crypt remote then
   decrypts it normally.
 - An empty file is a 32-byte object through crypt (the header only).
+- The plugin's Restore tab does the same through the storage JSON API with the uploader's service
+  account (`objects.list?versions=true`, then `rewriteTo` with `sourceGeneration` and
+  `ifGenerationMatch=0` to a new encrypted name). Confirmed with the `objectAdmin` role; a crypt
+  name encrypts each path part on its own, so the copy decrypts under its new name.
 
 Still UNVERIFIED against real Google Cloud Storage: `rcat` of a multi-GiB stream, and the create-only IAM roles.
