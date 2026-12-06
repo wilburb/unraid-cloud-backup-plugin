@@ -358,8 +358,18 @@ Static help with copy-paste commands:
   reports through the crypt remote, and old object versions are not counted.
 - `UCB.Help.page`: restore commands, the restore cost per share from the last scan, the old-version
   procedure with `gcloud`, and the warning about the crypt passwords.
-- Still to build in Phase 4: a restore tab that browses the cloud copy and lists a file's old
-  versions through the Google Cloud Storage API (rclone cannot list them).
+- `UCB.Restore.page` (supersedes "no restore UI" in 4.6):
+  - Browse: `rclone lsjson` one folder at a time, only for remotes that a plan uploads to.
+  - Old versions: `include/Gcs.php` asks the Google Cloud Storage JSON API directly, because rclone
+    cannot list noncurrent generations. It signs in with the service account key of the remote under
+    the crypt remote (read from `rclone config dump` in memory; never logged, cached, or returned).
+    Only for a crypt remote over a "google cloud storage" remote with a service account key.
+  - Restore a version: a server-side copy (`rewriteTo`) of that generation to a new name beside the
+    file, `name (version YYYY-MM-DD HHMM).ext`, with `ifGenerationMatch=0` so Google refuses to
+    replace an existing object. The plugin stays add-only. Cost shown first (`versionCopyCosts`).
+  - Download: `rclone copy`/`copyto --ignore-existing` into `<restore folder>/<remote>/<path>`. The
+    restore folder is a setting, must be inside a share or disk, and must already exist.
+  - UNVERIFIED against real Google Cloud Storage: the API calls (tested against a fake network only).
 
 ---
 
