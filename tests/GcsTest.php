@@ -88,4 +88,39 @@ $badPath = fn(string $p) => rejects(fn() => UcbRclone::cleanPath($p), 'usable pa
 check('paths cannot climb or hide control characters', $badPath('a/../b') && $badPath('..') && $badPath('a/./b') && $badPath("a\nb") && $badPath('a//b'));
 check('names with dots and spaces are fine', UcbRclone::cleanPath('a/.hidden/my file..txt') === 'a/.hidden/my file..txt');
 
+// --- the "add a remote" form -----------------------------------------------------
+$remotes = [
+    'gcs' => ['type' => 'google cloud storage', 'encrypted' => false, 'base' => '', 'base_type' => 'google cloud storage'],
+    'enc' => ['type' => 'crypt', 'encrypted' => true, 'base' => 'gcs', 'base_type' => 'google cloud storage'],
+];
+$keyJson = json_encode(['type' => 'service_account', 'client_email' => 'u@example.iam.gserviceaccount.com', 'private_key' => $pem]);
+$form = ['name' => ' backup-archive ', 'bucket' => 'my-archive-bucket', 'base' => '', 'key' => $keyJson,
+    'password' => 'correct horse battery', 'password2' => 'staple staple staple'];
+$new = UcbRclone::checkNewRemote($form, $remotes);
+check('a new key makes a base remote named after the remote', $new['name'] === 'backup-archive' && $new['base'] === 'backup-archive-gcs'
+    && $new['key']['client_email'] === 'u@example.iam.gserviceaccount.com');
+$new = UcbRclone::checkNewRemote(['base' => 'gcs', 'key' => ''] + $form, $remotes);
+check('an existing Google Cloud Storage remote needs no key', $new['base'] === 'gcs' && $new['key'] === null);
+
+$badForm = fn(array $over, string $needle) => rejects(fn() => UcbRclone::checkNewRemote($over + $form, $remotes), $needle);
+check('an existing remote is never replaced', $badForm(['name' => 'enc'], 'already exists') && $badForm(['name' => 'gcs'], 'already exists'));
+check('remote names cannot carry shell or config text', $badForm(['name' => 'a b'], 'remote name') && $badForm(['name' => '-x'], 'remote name')
+    && $badForm(['name' => "a]\n[b"], 'remote name') && $badForm(['name' => ''], 'remote name'));
+check('bucket names are checked', $badForm(['bucket' => 'gs://my-bucket'], 'bucket name') && $badForm(['bucket' => 'My Bucket'], 'bucket name')
+    && $badForm(['bucket' => 'a/b'], 'bucket name'));
+check('passwords must be long, single-line, and different', $badForm(['password' => 'short'], '12 to 200')
+    && $badForm(['password2' => "line one\nline two!!"], '12 to 200') && $badForm(['password2' => $form['password']], 'different'));
+check('the base must be a Google Cloud Storage remote', $badForm(['base' => 'enc'], 'existing Google Cloud Storage') && $badForm(['base' => 'nope'], 'existing Google Cloud Storage'));
+check('the key must be a service account key', $badForm(['key' => '{"type":"authorized_user"}'], 'service account key')
+    && $badForm(['key' => 'not json'], 'service account key') && $badForm(['key' => ''], 'service account key'));
+$errors = '';
+foreach ([['password' => 'short-secret'], ['key' => 'SECRET-KEY-TEXT'], ['password2' => "SECRET\nTWO-LINES"]] as $over) {
+    try {
+        UcbRclone::checkNewRemote($over + $form, $remotes);
+    } catch (InvalidArgumentException $e) {
+        $errors .= $e->getMessage();
+    }
+}
+check('error messages never repeat a secret', $errors !== '' && !str_contains($errors, 'SECRET') && !str_contains($errors, 'short-secret'));
+
 finish();

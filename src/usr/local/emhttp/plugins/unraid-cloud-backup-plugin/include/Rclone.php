@@ -130,20 +130,29 @@ final class UcbRclone
         return $path;
     }
 
-    /** Run rclone with the plugin's config; returns [exit code, stdout lines, last stderr line]. */
-    private static function run(array $settings, string $args): array
+    /**
+     * Run rclone with the plugin's config; returns [exit code, stdout lines, last stderr line].
+     *
+     * @param string|null $stdin text to feed the command, so a secret need not be an argument
+     * @param bool $mustExist false when the command may create the config file
+     */
+    private static function run(array $settings, string $args, ?string $stdin = null, bool $mustExist = true): array
     {
         $bin = self::bin();
         $config = self::configPath($settings);
-        if ($bin === '' || $config === '' || !is_readable($config)) {
+        if ($bin === '' || $config === '' || ($mustExist && !is_readable($config))) {
             throw new InvalidArgumentException('rclone or its config file was not found.');
         }
         $pipes = [];
         $proc = proc_open(escapeshellarg($bin) . ' --config ' . escapeshellarg($config) . ' ' . $args,
-            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($proc)) {
             throw new InvalidArgumentException('rclone could not be started.');
         }
+        if ($stdin !== null) {
+            fwrite($pipes[0], $stdin);
+        }
+        fclose($pipes[0]);
         $out = (string)stream_get_contents($pipes[1]);
         $err = trim((string)stream_get_contents($pipes[2]));
         fclose($pipes[1]);
@@ -249,6 +258,126 @@ final class UcbRclone
             'private_key' => $key['private_key'],
             'token_uri' => is_string($key['token_uri'] ?? null) ? $key['token_uri'] : 'https://oauth2.googleapis.com/token',
         ]];
+    }
+
+    // ---- creating remotes -----------------------------------------------------
+
+    public const GCS_TYPE = 'google cloud storage';
+
+    /** Where service account keys saved through the interface are kept (flash drive). */
+    public static function keyDir(): string
+    {
+        return UcbConfig::configDir() . '/keys';
+    }
+
+    /**
+     * Check what the "set up a remote" form sends. Returns the cleaned values.
+     *
+     * @param array $in name, bucket, base (existing Google Cloud Storage remote, or '' to add one from a key), key, password, password2
+     * @param array $remotes the reduced remote list from info()
+     * @throws InvalidArgumentException with a message fit to show the user; it never contains a secret
+     */
+    public static function checkNewRemote(array $in, array $remotes): array
+    {
+        $name = trim((string)($in['name'] ?? ''));
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/', $name)) {
+            throw new InvalidArgumentException('The remote name may use letters, digits, "-" and "_", and must start with a letter or digit (32 characters at most).');
+        }
+        if (isset($remotes[$name])) {
+            throw new InvalidArgumentException("A remote named \"$name\" already exists. Existing remotes are never changed; choose another name.");
+        }
+        $bucket = trim((string)($in['bucket'] ?? ''));
+        if (!preg_match('/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/', $bucket)) {
+            throw new InvalidArgumentException('That is not a bucket name. Use the name alone, without "gs://".');
+        }
+        $p1 = (string)($in['password'] ?? '');
+        $p2 = (string)($in['password2'] ?? '');
+        foreach ([$p1, $p2] as $p) {
+            if (strlen($p) < 12 || strlen($p) > 200 || preg_match('/[\x00-\x1f\x7f]/', $p)) {
+                throw new InvalidArgumentException('Each password must be 12 to 200 characters, without line breaks.');
+            }
+        }
+        if ($p1 === $p2) {
+            throw new InvalidArgumentException('The two passwords must be different.');
+        }
+
+        $base = trim((string)($in['base'] ?? ''));
+        $key = null;
+        if ($base !== '') {
+            if (!isset($remotes[$base]) || $remotes[$base]['type'] !== self::GCS_TYPE) {
+                throw new InvalidArgumentException('Choose an existing Google Cloud Storage remote, or add a service account key.');
+            }
+        } else {
+            $base = "$name-gcs";
+            if (isset($remotes[$base])) {
+                throw new InvalidArgumentException("A remote named \"$base\" already exists. Choose it under \"Sign in with\", or use another name.");
+            }
+            $key = json_decode((string)($in['key'] ?? ''), true);
+            if (!is_array($key) || ($key['type'] ?? '') !== 'service_account' || !is_string($key['client_email'] ?? null)
+                || !is_string($key['private_key'] ?? null) || !str_contains($key['private_key'], 'PRIVATE KEY')) {
+                throw new InvalidArgumentException('That is not a service account key file. It is the JSON file downloaded when the key was created.');
+            }
+        }
+        return ['name' => $name, 'bucket' => $bucket, 'base' => $base, 'key' => $key, 'password' => $p1, 'password2' => $p2];
+    }
+
+    /** rclone's reversible encoding of a password, as stored in its config. The password goes in on stdin. */
+    private static function obscure(array $settings, string $plain): string
+    {
+        [$rc, $out] = self::run($settings, 'obscure -', $plain, false);
+        $value = $out ? trim((string)end($out)) : '';
+        if ($rc !== 0 || $value === '' || preg_match('/\s/', $value)) {
+            throw new InvalidArgumentException('rclone could not encode the password.');
+        }
+        return $value;
+    }
+
+    /**
+     * Add an encrypted remote over a bucket, and the Google Cloud Storage remote under it when a key
+     * is given. Only ever adds: an existing remote or key file is never changed.
+     *
+     * @param array $new values from checkNewRemote()
+     * @return array{name:string, base:string, test:string} test is '' when a listing worked, else why it failed
+     * @throws InvalidArgumentException
+     */
+    public static function createRemote(array $settings, array $new): array
+    {
+        if ($new['key'] !== null) {
+            $dir = self::keyDir();
+            $file = "$dir/{$new['base']}.json";
+            if (file_exists($file)) {
+                throw new InvalidArgumentException("A key file for \"{$new['base']}\" is already on the flash drive. Use another name.");
+            }
+            if ((!is_dir($dir) && !mkdir($dir, 0700, true)) || file_put_contents($file, json_encode($new['key'], JSON_UNESCAPED_SLASHES) . "\n") === false) {
+                throw new InvalidArgumentException('The key file could not be saved on the flash drive.');
+            }
+            @chmod($file, 0600);
+            [$rc, , $err] = self::run($settings, 'config create ' . escapeshellarg($new['base']) . ' ' . escapeshellarg(self::GCS_TYPE)
+                . ' ' . escapeshellarg("service_account_file=$file") . ' bucket_policy_only=true no_check_bucket=true --non-interactive', null, false);
+            if ($rc !== 0) {
+                throw new InvalidArgumentException('rclone could not add the Google Cloud Storage remote' . ($err !== '' ? ': ' . substr($err, 0, 300) : '.'));
+            }
+        }
+
+        // Encoded first, so the passwords themselves are never command arguments.
+        $p1 = self::obscure($settings, $new['password']);
+        $p2 = self::obscure($settings, $new['password2']);
+        [$rc, , $err] = self::run($settings, 'config create ' . escapeshellarg($new['name']) . ' crypt '
+            . escapeshellarg("remote={$new['base']}:{$new['bucket']}") . ' filename_encryption=standard directory_name_encryption=true '
+            . escapeshellarg("password=$p1") . ' ' . escapeshellarg("password2=$p2") . ' --no-obscure --non-interactive', null, false);
+        unset($p1, $p2);
+        if ($rc !== 0) {
+            throw new InvalidArgumentException('rclone could not add the encrypted remote.');
+        }
+
+        [$rc, , $err] = self::run($settings, 'lsf --max-depth 1 ' . escapeshellarg($new['name'] . ':'));
+        // An empty bucket lists as nothing (exit 0). Exit 3 is "directory not found": no such bucket.
+        $test = match (true) {
+            $rc === 0 => '',
+            $rc === 3 => 'The bucket was not found. Check its name.',
+            default => $err !== '' ? substr($err, 0, 300) : "rclone stopped with exit code $rc.",
+        };
+        return ['name' => $new['name'], 'base' => $new['base'], 'test' => $test];
     }
 
     /**

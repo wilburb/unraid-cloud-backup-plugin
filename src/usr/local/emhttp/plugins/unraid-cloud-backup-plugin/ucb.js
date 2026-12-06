@@ -419,7 +419,7 @@ window.UCB = window.UCB || (function ($) {
       } else if (!r.config) {
         text = 'rclone is installed, but its config file could not be found. Enter its path under Settings below.';
       } else if (!Object.keys(r.remotes).length) {
-        text = 'rclone is installed, but no remotes are set up yet in ' + r.config + '. See "Setting up remotes" below.';
+        text = 'rclone is installed, but no remotes are set up yet in ' + r.config + '. See "Add a remote" below.';
       } else {
         text = 'rclone is installed, with ' + Object.keys(r.remotes).length + ' remotes in ' + r.config + '.';
       }
@@ -481,7 +481,7 @@ window.UCB = window.UCB || (function ($) {
       }
     }
 
-    $root.on('change input', 'select, #ucb-set-schedules, #ucb-set-bwlimit, #ucb-set-transfers, #ucb-set-checkers, #ucb-set-config', touch);
+    $root.on('change input', '#ucb-run-table select, #ucb-set-schedules, #ucb-set-bwlimit, #ucb-set-transfers, #ucb-set-checkers, #ucb-set-config', touch);
 
     $('#ucb-run-save').on('click', function () {
       const plans = {};
@@ -533,9 +533,108 @@ window.UCB = window.UCB || (function ($) {
       });
     });
 
+    // -- add a remote --
+
+    const $nrMsg = $('#ucb-nr-msg');
+    const $nrBase = $('#ucb-nr-base');
+    const $nrCreate = $('#ucb-nr-create');
+    let keyText = '';
+    let baseList = '';
+
+    function password() {
+      // No look-alike characters, so it can be copied by hand if it has to be.
+      const alphabet = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const bytes = new Uint8Array(64);
+      window.crypto.getRandomValues(bytes);
+      let out = '';
+      for (let i = 0; i < bytes.length && out.length < 32; i++) {
+        // Skip values that would favour the first letters of the alphabet.
+        if (bytes[i] < 224) out += alphabet[bytes[i] % alphabet.length];
+      }
+      return out;
+    }
+
+    function syncNewRemote() {
+      const needKey = $nrBase.val() === '';
+      $('#ucb-nr-key-row').toggle(needKey);
+      const ready = $('#ucb-nr-name').val().trim() && $('#ucb-nr-bucket').val().trim() && $('#ucb-nr-p1').val() && $('#ucb-nr-p2').val() &&
+        $('#ucb-nr-saved').is(':checked') && (!needKey || keyText);
+      $nrCreate.prop('disabled', !ready);
+    }
+
+    $('#ucb-new-remote').on('change input', 'input, select', syncNewRemote);
+
+    $('#ucb-nr-key-file').on('change', function () {
+      const file = this.files && this.files[0];
+      const $status = $('#ucb-nr-key-status');
+      keyText = '';
+      if (!file) return syncNewRemote();
+      const reader = new FileReader();
+      reader.onload = function () {
+        let email = '';
+        try { email = JSON.parse(reader.result).client_email || ''; } catch (e) { email = ''; }
+        if (email) {
+          keyText = String(reader.result);
+          $status.text('Key for ' + email + '.').removeClass('ucb-error');
+        } else {
+          $status.text('That file is not a service account key.').addClass('ucb-error');
+        }
+        syncNewRemote();
+      };
+      reader.readAsText(file);
+    });
+
+    $('#ucb-nr-generate').on('click', function () {
+      $('#ucb-nr-p1').val(password());
+      $('#ucb-nr-p2').val(password());
+      $('#ucb-nr-saved').prop('checked', false);
+      syncNewRemote();
+    });
+
+    $nrCreate.on('click', function () {
+      $nrCreate.prop('disabled', true);
+      message($nrMsg, 'Adding…');
+      $nrMsg.removeClass('ucb-ok');
+      api('remote_create', {
+        name: $('#ucb-nr-name').val(), bucket: $('#ucb-nr-bucket').val(), base: $nrBase.val(), key: $nrBase.val() === '' ? keyText : '',
+        password: $('#ucb-nr-p1').val(), password2: $('#ucb-nr-p2').val()
+      }).then(function (r) {
+        if (!r.ok) {
+          message($nrMsg, r.error, true);
+          return syncNewRemote();
+        }
+        // The secrets are not kept on the page once the remote exists.
+        keyText = '';
+        $('#ucb-nr-name, #ucb-nr-bucket, #ucb-nr-p1, #ucb-nr-p2, #ucb-nr-key-file').val('');
+        $('#ucb-nr-saved').prop('checked', false);
+        $('#ucb-nr-key-status').text('Choose the JSON key file. It is saved on the flash drive.');
+        setState(r);
+        if (r.created.test) {
+          message($nrMsg, 'Added "' + r.created.name + '", but a test listing failed: ' + r.created.test, true);
+        } else {
+          message($nrMsg, 'Added "' + r.created.name + '" and a test listing worked. Choose it for a plan in the table at the top, then save.');
+        }
+        syncNewRemote();
+      });
+    });
+
+    function renderBases(s) {
+      const map = { '': 'A new service account key' };
+      Object.keys(s.rclone.remotes).forEach(function (name) {
+        if (s.rclone.remotes[name].type === 'google cloud storage') map[name] = 'The existing remote "' + name + '"';
+      });
+      const key = JSON.stringify(map);
+      if (key === baseList) return;
+      baseList = key;
+      const selected = map[$nrBase.val()] ? $nrBase.val() : '';
+      $nrBase.html(options(map, selected));
+      syncNewRemote();
+    }
+
     start(function (s) {
       if (!dirty) renderForm(s);
       renderStatus(s);
+      renderBases(s);
     });
   }
 

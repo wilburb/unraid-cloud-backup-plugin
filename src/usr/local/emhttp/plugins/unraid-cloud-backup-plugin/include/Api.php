@@ -40,6 +40,8 @@ final class UcbApi
                     return ['ok' => true] + UcbRunner::problems((string)($post['log'] ?? ''));
                 case 'footprint_start':
                     return self::footprintStart();
+                case 'remote_create':
+                    return self::remoteCreate($post);
                 case 'browse':
                     return self::browse($post);
                 case 'versions':
@@ -275,6 +277,22 @@ final class UcbApi
         exec($cmd);
         usleep(300000);
         return self::state();
+    }
+
+    // ---- adding a remote ------------------------------------------------------
+
+    /** Add an encrypted remote from the form. The reply never repeats the key or the passwords. */
+    private static function remoteCreate(array $post): array
+    {
+        $settings = UcbConfig::settings();
+        $info = UcbRclone::info($settings);
+        if (!$info['installed']) {
+            return ['ok' => false, 'error' => 'rclone is not installed.'];
+        }
+        $new = UcbRclone::checkNewRemote($post, $info['remotes']);
+        $made = UcbRclone::createRemote($settings, $new);
+        unset($new);
+        return self::state() + ['created' => $made];
     }
 
     // ---- restore: browse, old versions, download ------------------------------

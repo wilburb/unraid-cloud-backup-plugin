@@ -83,12 +83,70 @@ $ucb_url = '/plugins/unraid-cloud-backup-plugin';
     <ul class="ucb-note" id="ucb-last-notes"></ul>
   </div>
 
-  <h3>Setting up remotes</h3>
+  <h3>Add a remote</h3>
   <div class="ucb-note">
     <p>
-      This version does not create remotes. Create the buckets first (the <code>terraform</code> folder of the
-      project does this for Google Cloud Storage), then run these commands once in the Unraid terminal. Each
-      plan needs an encrypted (<code>crypt</code>) remote that points at the bucket for its storage class.
+      A remote is where a plan uploads to: an encrypted connection to one bucket. This form adds one for a
+      Google Cloud Storage bucket. It only adds; a remote that already exists is never changed.
+    </p>
+    <p>
+      The bucket and the service account key must exist first. The plugin does not create them. The project's
+      <a href="https://github.com/wilburb/unraid-cloud-backup-plugin/tree/main/terraform" target="_blank" rel="noopener">sample Terraform setup</a>
+      creates an archive bucket, a rolling bucket with its delete rule, and a service account that can only reach
+      those two buckets; run it once from a computer signed in to your cloud project. Buckets made by hand in
+      the cloud console work too.
+    </p>
+  </div>
+  <table class="ucb-left ucb-form" id="ucb-new-remote">
+    <tr>
+      <td>Remote name</td>
+      <td><input type="text" id="ucb-nr-name" maxlength="32" placeholder="backup-archive">
+        <span class="ucb-dim">Shown in the plan table. Letters, digits, "-" and "_".</span></td>
+    </tr>
+    <tr>
+      <td>Bucket</td>
+      <td><input type="text" id="ucb-nr-bucket" placeholder="my-archive-bucket">
+        <span class="ucb-dim">The bucket's name alone, without <code>gs://</code>.</span></td>
+    </tr>
+    <tr>
+      <td>Sign in with</td>
+      <td><select id="ucb-nr-base"></select></td>
+    </tr>
+    <tr id="ucb-nr-key-row">
+      <td>Service account key</td>
+      <td><input type="file" id="ucb-nr-key-file" accept=".json,application/json">
+        <span class="ucb-dim" id="ucb-nr-key-status">Choose the JSON key file. It is saved on the flash drive.</span></td>
+    </tr>
+    <tr>
+      <td>Encryption password</td>
+      <td><input type="text" id="ucb-nr-p1" autocomplete="off" spellcheck="false"></td>
+    </tr>
+    <tr>
+      <td>Second password (salt)</td>
+      <td><input type="text" id="ucb-nr-p2" autocomplete="off" spellcheck="false">
+        <input type="button" id="ucb-nr-generate" value="Generate both"></td>
+    </tr>
+    <tr>
+      <td></td>
+      <td><label><input type="checkbox" id="ucb-nr-saved"> I have saved both passwords somewhere other than this server.</label></td>
+    </tr>
+  </table>
+  <p class="ucb-note ucb-warn">
+    <b>Both passwords are the only way to read the backup.</b> They cannot be recovered from the cloud, and the
+    plugin does not show them again. To read a bucket that already holds encrypted files, enter the same two
+    passwords that were used before. Anyone with access to the flash drive can read the key and the passwords.
+  </p>
+  <div class="ucb-bar">
+    <input type="button" id="ucb-nr-create" value="Add remote" disabled>
+    <span class="ucb-msg" id="ucb-nr-msg"></span>
+  </div>
+
+  <h3>Adding a remote by hand</h3>
+  <div class="ucb-note">
+    <p>
+      The form above runs these commands for you. They are here for other providers, or if you prefer the
+      terminal. Each plan needs an encrypted (<code>crypt</code>) remote that points at the bucket for its
+      storage class.
     </p>
 <pre>
 # 1. Put the service account key on the flash drive

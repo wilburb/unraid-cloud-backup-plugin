@@ -326,6 +326,43 @@ wait_for_download() {
   [ ! -e "$CB_USER_ROOT/enc" ]
 }
 
+@test "a remote added by the plugin reads files encrypted with the same passwords" {
+  backup --plan archive
+  # Same bucket folder and passwords as the "enc" remote that did the upload.
+  run php -r 'require $argv[1] . "/include/Rclone.php";
+    $made = UcbRclone::createRemote(UcbConfig::settings(), ["name" => "added", "base" => "bucket", "bucket" => "archive", "key" => null,
+      "password" => "first-test-password", "password2" => "second-test-password"]);
+    echo json_encode($made), "\n";' "$PLUG"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.test' <<<"${lines[-1]}")" = "" ]
+  [ "$(remote_files added:photos)" = "2020/b.jpg,a.jpg" ]
+  [ "$(rclone --config "$CONF" cat added:photos/a.jpg)" = "first photo" ]
+  # The config holds the encoded form, never the password itself.
+  ! grep -q 'first-test-password' "$CONF"
+}
+
+@test "the add-a-remote form saves the key on flash, adds both remotes, and refuses to replace one" {
+  key='{"type":"service_account","client_email":"u@example.iam.gserviceaccount.com","private_key":"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"}'
+  query="action=remote_create&name=new-archive&bucket=some-bucket&base=&password=one-long-password&password2=another-long-password"
+  php -r 'require $argv[1] . "/include/Api.php"; parse_str($argv[2], $post); $post["key"] = $argv[3]; echo json_encode(UcbApi::handle($post)), "\n";' \
+    "$PLUG" "$query" "$key" >"$T/api.json" 2>/dev/null
+  [ "$(reply '.ok')" = "true" ]
+  [ "$(reply '.created.name')" = "new-archive" ]
+  # The key is fake and there is no network, so the test listing is reported as failed.
+  [ "$(reply '.created.test')" != "" ]
+  [ "$(reply '.rclone.remotes["new-archive"].encrypted')" = "true" ]
+  [ "$(reply '.rclone.remotes["new-archive-gcs"].type')" = "google cloud storage" ]
+  [ -f "$CB_CONFIG_DIR/keys/new-archive-gcs.json" ]
+  ! grep -q 'long-password' "$T/api.json"
+  ! grep -q 'PRIVATE KEY' "$T/api.json"
+  ! grep -q 'long-password' "$CONF"
+
+  api "$query&name=enc"
+  [ "$(reply '.ok')" = "false" ]
+  [[ "$(reply '.error')" == *"already exists"* ]]
+}
+
 @test "the array-stop hook does nothing when no run is active" {
   run "$PLUG/event/stopping_svcs"
   [ "$status" -eq 0 ]
