@@ -17,6 +17,10 @@
         support="https://github.com/&github;/issues">
 
 <CHANGES>
+###2026.12.06b
+- New "Add a remote" form on the Remotes and Schedule tab: adds an encrypted remote for a Google Cloud Storage bucket without the terminal. It only adds; existing remotes are never changed. This form has passed the automated tests but has not yet been tried on a real server.
+- A use-at-your-own-risk notice on the Remotes and Schedule tab.
+- The project is now under the MIT licence.
 ###2026.12.06a
 - New History tab: past runs, the files that were left alone or failed, and how much is stored in the cloud.
 - New Restore tab: browse the cloud copy, list older versions of a file (Google Cloud Storage), restore one as a copy, and download into a restore folder.
