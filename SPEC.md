@@ -462,7 +462,9 @@ resource "google_service_account" "uploader" {
 }
 
 # objectAdmin is needed because rclone may overwrite (rolling) and list.
-# The real terraform/main.tf adds var.archive_create_only (see hardening note below).
+# The real terraform/main.tf adds var.archive_create_only (see hardening note below)
+# and var.archive_old_version_days (object versioning on the archive bucket, so a
+# plan that overwrites keeps the replaced copies; restore through crypt UNVERIFIED).
 resource "google_storage_bucket_iam_member" "archive_rw" {
   bucket = google_storage_bucket.archive.name
   role   = "roles/storage.objectAdmin"

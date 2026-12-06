@@ -26,6 +26,17 @@ variable "rolling_delete_age_days" {
   }
 }
 
+variable "archive_old_version_days" {
+  description = "Keep the previous copies of overwritten files in the archive bucket for this many days after they are replaced (and until they are at least 365 days old). 0 turns this off: an overwrite then destroys the previous copy. Only matters for plans that allow overwriting."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.archive_old_version_days >= 0 && floor(var.archive_old_version_days) == var.archive_old_version_days
+    error_message = "Use a whole number of days, or 0 to turn this off."
+  }
+}
+
 variable "billing_account" {
   description = "Optional billing account ID. When set, a monthly budget alert is created. Enable billingbudgets.googleapis.com in the project first."
   type        = string

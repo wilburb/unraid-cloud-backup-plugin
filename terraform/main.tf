@@ -47,8 +47,26 @@ resource "google_storage_bucket" "archive" {
     retention_duration_seconds = 0
   }
 
+  # With old versions kept, overwriting a file moves the previous copy into the
+  # object's history instead of destroying it.
   versioning {
-    enabled = false
+    enabled = var.archive_old_version_days > 0
+  }
+
+  # Only replaced (noncurrent) copies are ever removed, and never before they
+  # are 365 days old, so no Archive early-deletion charge is paid.
+  dynamic "lifecycle_rule" {
+    for_each = var.archive_old_version_days > 0 ? [1] : []
+    content {
+      condition {
+        with_state                 = "ARCHIVED"
+        days_since_noncurrent_time = var.archive_old_version_days
+        age                        = 365
+      }
+      action {
+        type = "Delete"
+      }
+    }
   }
 }
 
