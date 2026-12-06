@@ -346,7 +346,10 @@ final class UcbRunner
             ];
             // rclone reports one changed file in more than one line, worded differently.
             $changed = str_contains($entry['msg'], 'immutable file modified');
-            if ($changed && $entry['object'] === '') {
+            // Closing lines that name no file and only repeat what the lines above said.
+            $closing = $entry['object'] === '' && ($changed || str_starts_with($entry['msg'], "Can't retry any of the errors")
+                || preg_match('/^Attempt \d+\/\d+ failed/', $entry['msg']));
+            if ($closing) {
                 continue;
             }
             $key = $entry['object'] . "\0" . ($changed ? 'immutable file modified' : $entry['msg']);
