@@ -344,7 +344,12 @@ final class UcbRunner
                 'object' => substr((string)($row['object'] ?? ''), 0, 500),
                 'msg' => substr((string)($row['msg'] ?? ''), 0, 500),
             ];
-            $key = $entry['object'] . "\0" . $entry['msg'];
+            // rclone reports one changed file in more than one line, worded differently.
+            $changed = str_contains($entry['msg'], 'immutable file modified');
+            if ($changed && $entry['object'] === '') {
+                continue;
+            }
+            $key = $entry['object'] . "\0" . ($changed ? 'immutable file modified' : $entry['msg']);
             if (isset($seen[$key])) {
                 continue;
             }
