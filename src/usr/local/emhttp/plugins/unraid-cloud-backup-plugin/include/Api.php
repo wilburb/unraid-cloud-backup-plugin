@@ -8,6 +8,7 @@ require_once __DIR__ . '/Estimate.php';
 require_once __DIR__ . '/Rclone.php';
 require_once __DIR__ . '/Runner.php';
 require_once __DIR__ . '/Footprint.php';
+require_once __DIR__ . '/Gcs.php';
 
 final class UcbApi
 {
@@ -39,6 +40,14 @@ final class UcbApi
                     return ['ok' => true] + UcbRunner::problems((string)($post['log'] ?? ''));
                 case 'footprint_start':
                     return self::footprintStart();
+                case 'browse':
+                    return self::browse($post);
+                case 'versions':
+                    return self::versions($post);
+                case 'restore_version':
+                    return self::restoreVersion($post);
+                case 'download_start':
+                    return self::downloadStart($post);
             }
             return ['ok' => false, 'error' => 'Unknown action.'];
         } catch (InvalidArgumentException $e) {
@@ -96,6 +105,7 @@ final class UcbApi
             'run' => UcbRunner::status(),
             'last_run' => UcbConfig::readJson(UcbConfig::tmpDir() . '/run-latest.json'),
             'footprint' => UcbFootprint::read($plans, $pricing),
+            'download' => self::downloadStatus(),
         ];
     }
 
@@ -263,6 +273,162 @@ final class UcbApi
             . escapeshellarg(UcbConfig::pluginDir() . '/scripts/footprint.php')
             . ' >/dev/null 2>' . escapeshellarg("$tmp/footprint.log") . ' &';
         exec($cmd);
+        usleep(300000);
+        return self::state();
+    }
+
+    // ---- restore: browse, old versions, download ------------------------------
+
+    /**
+     * The remote named in a request. Only remotes that a plan uploads to can be browsed.
+     *
+     * @return array{0:string, 1:string} remote name and the storage class of its plans
+     */
+    private static function restoreRemote(array $post): array
+    {
+        $remote = (string)($post['remote'] ?? '');
+        $targets = UcbFootprint::targets(UcbConfig::plans(UcbConfig::pricing()));
+        if (!isset($targets[$remote])) {
+            throw new InvalidArgumentException('Choose a remote that one of the plans uploads to.');
+        }
+        return [$remote, $targets[$remote]['class']];
+    }
+
+    private static function browse(array $post): array
+    {
+        [$remote] = self::restoreRemote($post);
+        $path = UcbRclone::cleanPath($post['path'] ?? '');
+        $settings = UcbConfig::settings();
+        $list = UcbRclone::listFolder($settings, $remote, $path);
+        $info = UcbRclone::info($settings)['remotes'][$remote] ?? null;
+        return ['ok' => true, 'remote' => $remote, 'path' => $path, 'entries' => $list['entries'], 'truncated' => $list['truncated'],
+            'versions' => is_array($info) && $info['encrypted'] && $info['base_type'] === 'google cloud storage'];
+    }
+
+    /**
+     * The stored versions of one file, with what restoring each would cost.
+     *
+     * @return array{0:array, 1:array, 2:string} versions, the bucket target, the object's name in the bucket
+     */
+    private static function versionList(string $remote, string $class, string $path): array
+    {
+        if ($path === '') {
+            throw new InvalidArgumentException('Choose a file.');
+        }
+        $settings = UcbConfig::settings();
+        $target = UcbRclone::gcsTarget($settings, $remote);
+        $name = ($target['prefix'] !== '' ? $target['prefix'] . '/' : '') . UcbRclone::encryptedPath($settings, $remote, $path);
+        $rate = UcbConfig::pricing()[$class] ?? null;
+        $versions = [];
+        foreach (UcbGcs::versions($target['key'], $target['bucket'], $name) as $v) {
+            $size = UcbGcs::plainSize($v['size']);
+            $costs = $rate ? UcbEstimate::versionCopyCosts($size, $rate) : ['fee' => 0.0, 'monthly' => 0.0, 'min_days' => 0];
+            $versions[] = ['generation' => $v['generation'], 'uploaded' => $v['uploaded'], 'current' => $v['current'], 'size' => $size,
+                'restored_as' => UcbGcs::restoredName($path, $v['uploaded'])] + $costs;
+        }
+        return [$versions, $target, $name];
+    }
+
+    private static function versions(array $post): array
+    {
+        [$remote, $class] = self::restoreRemote($post);
+        $path = UcbRclone::cleanPath($post['path'] ?? '');
+        [$versions] = self::versionList($remote, $class, $path);
+        return ['ok' => true, 'path' => $path, 'versions' => $versions];
+    }
+
+    /** Copy one old version to a new name beside the file. Nothing is replaced. */
+    private static function restoreVersion(array $post): array
+    {
+        [$remote, $class] = self::restoreRemote($post);
+        $path = UcbRclone::cleanPath($post['path'] ?? '');
+        $generation = (string)($post['generation'] ?? '');
+        [$versions, $target, $name] = self::versionList($remote, $class, $path);
+        $chosen = null;
+        foreach ($versions as $v) {
+            if ($v['generation'] === $generation) {
+                $chosen = $v;
+            }
+        }
+        if ($chosen === null) {
+            return ['ok' => false, 'error' => 'That version is no longer in the bucket.'];
+        }
+        $prefix = $target['prefix'] !== '' ? $target['prefix'] . '/' : '';
+        $to = $prefix . UcbRclone::encryptedPath(UcbConfig::settings(), $remote, $chosen['restored_as']);
+        UcbGcs::copyVersion($target['key'], $target['bucket'], $name, $generation, $to);
+        return ['ok' => true, 'restored' => $chosen['restored_as']];
+    }
+
+    /** @return array{active:bool, running:bool, ok:bool, remote:string, path:string, dest:string, error:string} */
+    public static function downloadStatus(): array
+    {
+        $tmp = UcbConfig::tmpDir();
+        $job = UcbConfig::readJson("$tmp/download.json");
+        $out = ['active' => false, 'running' => false, 'ok' => false, 'remote' => '', 'path' => '', 'dest' => '', 'error' => ''];
+        if (!is_array($job)) {
+            return $out;
+        }
+        $out = ['active' => true, 'remote' => (string)($job['remote'] ?? ''), 'path' => (string)($job['path'] ?? ''),
+            'dest' => (string)($job['dest'] ?? '')] + $out;
+        $rc = trim((string)@file_get_contents("$tmp/download.rc"));
+        $pid = (int)@file_get_contents("$tmp/download.pid");
+        if ($rc === 'running') {
+            $out['running'] = $pid > 0 && is_dir("/proc/$pid");
+            if (!$out['running']) {
+                $out['error'] = 'The download stopped unexpectedly.';
+            }
+        } elseif ($rc === '0') {
+            $out['ok'] = true;
+        } else {
+            $log = trim((string)@file_get_contents("$tmp/download.log"));
+            $lines = $log === '' ? [] : explode("\n", $log);
+            $out['error'] = substr($lines ? (string)end($lines) : "rclone stopped with exit code $rc.", 0, 400);
+        }
+        return $out;
+    }
+
+    /** Download a file or folder from the cloud into the restore folder. Existing local files are skipped. */
+    private static function downloadStart(array $post): array
+    {
+        [$remote] = self::restoreRemote($post);
+        $path = UcbRclone::cleanPath($post['path'] ?? '');
+        $isDir = filter_var($post['dir'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($path === '') {
+            return ['ok' => false, 'error' => 'Choose a file or folder.'];
+        }
+        if (self::downloadStatus()['running']) {
+            return ['ok' => false, 'error' => 'A download is already running.'];
+        }
+        $settings = UcbConfig::settings();
+        $root = $settings['restore_dir'];
+        if ($root === '') {
+            return ['ok' => false, 'error' => 'Set a restore folder first.'];
+        }
+        if (!is_dir($root)) {
+            return ['ok' => false, 'error' => "The restore folder $root does not exist. Create it first."];
+        }
+        $bin = UcbRclone::bin();
+        $config = UcbRclone::configPath($settings);
+        if ($bin === '' || $config === '') {
+            return ['ok' => false, 'error' => 'rclone or its config file was not found.'];
+        }
+
+        $tmp = UcbConfig::tmpDir();
+        if (!is_dir($tmp)) {
+            mkdir($tmp, 0777, true);
+        }
+        $dest = "$root/$remote/$path";
+        // --ignore-existing: a file that is already in the restore folder is never replaced.
+        $rclone = escapeshellarg($bin) . ' --config ' . escapeshellarg($config) . ' ' . ($isDir ? 'copy' : 'copyto') . ' '
+            . escapeshellarg("$remote:$path") . ' ' . escapeshellarg($dest) . ' --ignore-existing'
+            . ' --transfers ' . (int)$settings['transfers'] . ' --log-level INFO --log-file ' . escapeshellarg("$tmp/download.log")
+            . ($settings['bwlimit'] !== '' ? ' --bwlimit ' . escapeshellarg($settings['bwlimit']) : '');
+        file_put_contents("$tmp/download.log", '');
+        file_put_contents("$tmp/download.rc", "running\n");
+        file_put_contents("$tmp/download.pid", "0\n");
+        file_put_contents("$tmp/download.json", json_encode(['remote' => $remote, 'path' => $path, 'dest' => $dest, 'started' => time()]));
+        $script = 'echo $$ > ' . escapeshellarg("$tmp/download.pid") . '; ' . $rclone . '; echo $? > ' . escapeshellarg("$tmp/download.rc");
+        exec('setsid sh -c ' . escapeshellarg($script) . ' >/dev/null 2>&1 &');
         usleep(300000);
         return self::state();
     }

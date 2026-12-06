@@ -1,0 +1,47 @@
+Menu="UCB:5"
+Title="Restore"
+Tag="download"
+Markdown="false"
+---
+<?php
+$ucb_dir = '/usr/local/emhttp/plugins/unraid-cloud-backup-plugin';
+$ucb_url = '/plugins/unraid-cloud-backup-plugin';
+?>
+<link rel="stylesheet" href="<?= $ucb_url ?>/ucb.css?v=<?= @filemtime("$ucb_dir/ucb.css") ?>">
+<script src="<?= $ucb_url ?>/ucb.js?v=<?= @filemtime("$ucb_dir/ucb.js") ?>"></script>
+
+<div class="ucb" id="ucb-restore">
+  <p class="ucb-note">
+    Browse what is in the cloud and bring files back. Nothing here changes your shares or replaces anything
+    in the cloud: downloads go to the restore folder, and an older version is restored as a new file beside
+    the current one. Opening a folder lists it in the cloud, which costs a tiny fraction of a cent.
+    Downloading costs the provider's retrieval and download fees.
+  </p>
+
+  <h3>Restore folder</h3>
+  <div class="ucb-bar">
+    <input type="text" id="ucb-rs-dir" placeholder="/mnt/user/restore">
+    <input type="button" id="ucb-rs-dir-save" value="Save">
+    <span class="ucb-msg" id="ucb-rs-dir-msg"></span>
+  </div>
+  <p class="ucb-note">
+    Downloads are placed in this folder under the remote's name, keeping their path. The folder must already
+    exist. A file that is already there is skipped, never replaced.
+  </p>
+
+  <h3>In the cloud</h3>
+  <div class="ucb-bar">
+    <select id="ucb-rs-remote"></select>
+    <span id="ucb-rs-crumbs"></span>
+  </div>
+  <div class="ucb-bar"><span class="ucb-msg" id="ucb-rs-msg"></span></div>
+  <table id="ucb-rs-table" class="ucb-left" style="display:none">
+    <thead><tr><th>Name</th><th>Size</th><th>Changed</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <ul class="ucb-note" id="ucb-rs-notes"></ul>
+</div>
+
+<script>
+$(function () { UCB.initRestore(); });
+</script>

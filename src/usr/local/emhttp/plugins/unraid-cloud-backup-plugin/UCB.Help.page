@@ -1,5 +1,5 @@
-Menu="UCB:5"
-Title="Restore and Help"
+Menu="UCB:6"
+Title="Help"
 Tag="life-ring"
 Markdown="false"
 ---
@@ -36,10 +36,11 @@ $ucb_url = '/plugins/unraid-cloud-backup-plugin';
     <tbody></tbody>
   </table>
 
-  <h3>Restoring</h3>
+  <h3>Restoring from the terminal</h3>
   <div class="ucb-note">
     <p>
-      Run these in the Unraid terminal. Restore into a new folder, not over the share, and check the result
+      The Restore tab does this for single files and folders. These commands do the same without the plugin,
+      for example on a new server. Run them in the Unraid terminal. Restore into a new folder, not over the share, and check the result
       before you put anything back. Every command here only reads from the cloud.
     </p>
 <pre>
@@ -77,9 +78,9 @@ rclone cat "REMOTE:_packed/SHARE/ARCHIVE.tar" | tar -xf - -C /mnt/user/restore
     <p>
       This applies to plans with <b>Never overwrite</b> off, on a Google Cloud Storage bucket that has object
       versioning turned on (the project's Terraform does this with <code>archive_old_version_days</code>).
-      When such a plan uploads a changed file, the bucket keeps the copy it replaced. rclone cannot list those
-      older copies, so two of the three steps use the <code>gcloud</code> tool on any computer signed in to your
-      cloud project.
+      When such a plan uploads a changed file, the bucket keeps the copy it replaced. The Restore tab lists
+      those older copies under <b>Versions</b>. Without the plugin, rclone cannot list them, so two of the three
+      steps use the <code>gcloud</code> tool on any computer signed in to your cloud project.
     </p>
 <pre>
 # 1. Unraid terminal: find the file's encrypted name. The second column is the name in the bucket.

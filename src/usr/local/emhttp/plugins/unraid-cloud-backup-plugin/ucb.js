@@ -54,7 +54,8 @@ window.UCB = window.UCB || (function ($) {
     state = s;
     listeners.forEach(function (fn) { fn(s); });
     clearTimeout(timer);
-    if ((s.scanning && s.scanning.running) || (s.run && s.run.running) || (s.footprint && s.footprint.running)) timer = setTimeout(refresh, 2000);
+    if ((s.scanning && s.scanning.running) || (s.run && s.run.running) || (s.footprint && s.footprint.running) ||
+        (s.download && s.download.running)) timer = setTimeout(refresh, 2000);
   }
 
   function refresh() {
@@ -684,6 +685,173 @@ window.UCB = window.UCB || (function ($) {
     });
   }
 
+  // ---- Restore tab ----------------------------------------------------------
+
+  function initRestore() {
+    const $root = $('#ucb-restore');
+    if (!$root.length || $root.data('ready')) return;
+    $root.data('ready', true);
+
+    const $msg = $('#ucb-rs-msg');
+    const $dirMsg = $('#ucb-rs-dir-msg');
+    const $dir = $('#ucb-rs-dir');
+    const $remote = $('#ucb-rs-remote');
+    const $table = $('#ucb-rs-table');
+    const $notes = $('#ucb-rs-notes');
+    let remote = null;
+    let path = '';
+    let entries = [];
+    let canVersion = false;
+    let dirDirty = false;
+    let remoteList = '';
+    let sawDownload = false;
+
+    function join(name) { return path ? path + '/' + name : name; }
+
+    function crumbs() {
+      const $c = $('#ucb-rs-crumbs').empty();
+      $c.append($('<a href="#">').text(remote + ':').data('path', ''));
+      let sofar = '';
+      path.split('/').filter(Boolean).forEach(function (part) {
+        sofar = sofar ? sofar + '/' + part : part;
+        $c.append(' / ').append($('<a href="#">').text(part).data('path', sofar));
+      });
+    }
+
+    function render() {
+      let rows = '';
+      entries.forEach(function (e, i) {
+        rows += '<tr data-i="' + i + '"><td>' + (e.dir ? '<a href="#" class="ucb-rs-open">' + esc(e.name) + '/</a>' : esc(e.name)) + '</td>' +
+          '<td>' + (e.dir ? '' : size(e.size) || '0') + '</td><td>' + (e.dir || !e.modified ? '' : esc(when(e.modified))) + '</td><td>' +
+          (!e.dir && canVersion ? '<input type="button" class="ucb-rs-versions" value="Versions"> ' : '') +
+          '<input type="button" class="ucb-rs-download" value="' + (e.dir ? 'Download folder' : 'Download') + '"></td></tr>';
+      });
+      $table.toggle(entries.length > 0).find('tbody').html(rows);
+    }
+
+    // open(PATH [, DONE]): list a folder; DONE is a message to show once it is listed.
+    function open(to, done) {
+      if (!remote) return;
+      path = to;
+      crumbs();
+      message($msg, 'Listing…');
+      $msg.removeClass('ucb-ok');
+      $notes.empty();
+      api('browse', { remote: remote, path: path }).then(function (r) {
+        if (!r.ok) { entries = []; render(); return message($msg, r.error, true); }
+        entries = r.entries;
+        canVersion = r.versions;
+        render();
+        message($msg, done || (entries.length ? '' : 'Nothing has been uploaded here.'));
+        if (!done) $msg.removeClass('ucb-ok');
+        if (r.truncated) $notes.append($('<li>').text('This folder has more entries than can be shown. Use the terminal commands on the Help tab for the rest.'));
+        if (!canVersion) $notes.append($('<li>').text('Older versions can only be listed for an encrypted remote on Google Cloud Storage that signs in with a service account key.'));
+      });
+    }
+
+    $('#ucb-rs-crumbs').on('click', 'a', function (ev) { ev.preventDefault(); open($(this).data('path')); });
+    $table.on('click', '.ucb-rs-open', function (ev) {
+      ev.preventDefault();
+      open(join(entries[Number($(this).closest('tr').data('i'))].name));
+    });
+    $remote.on('change', function () { remote = $remote.val(); open(''); });
+
+    $table.on('click', '.ucb-rs-download', function () {
+      const e = entries[Number($(this).closest('tr').data('i'))];
+      const target = join(e.name);
+      if (!state.settings.restore_dir) return message($msg, 'Set a restore folder first.', true);
+      if (!window.confirm('Download "' + target + '" into ' + state.settings.restore_dir + '/' + remote + '?\n\n' +
+        'The provider charges retrieval and download fees for what is downloaded' + (e.dir ? '' : ' (' + (size(e.size) || '0') + ')') + '.')) return;
+      api('download_start', { remote: remote, path: target, dir: e.dir ? '1' : '0' }).then(function (r) {
+        if (!r.ok) return message($msg, r.error, true);
+        setState(r);
+      });
+    });
+
+    $table.on('click', '.ucb-rs-versions', function () {
+      const $row = $(this).closest('tr');
+      const $next = $row.next('.ucb-run-detail');
+      if ($next.length) return $next.remove();
+      const target = join(entries[Number($row.data('i'))].name);
+      const $cell = $('<td colspan="4">').text('Asking the bucket…');
+      $row.after($('<tr class="ucb-run-detail">').append($cell));
+      api('versions', { remote: remote, path: target }).then(function (r) {
+        if (!r.ok) return $cell.text(r.error).addClass('ucb-error');
+        const old = r.versions.filter(function (v) { return !v.current; });
+        if (!old.length) {
+          return $cell.text('The bucket holds no older version of this file. Older versions exist only if the file was overwritten while the bucket kept versions.');
+        }
+        let html = '<table class="ucb-inner"><thead><tr><th>Uploaded</th><th>Size</th><th></th><th></th></tr></thead><tbody>';
+        r.versions.forEach(function (v, i) {
+          html += '<tr><td>' + esc(when(v.uploaded)) + '</td><td>' + (size(v.size) || '0') + '</td>' +
+            '<td class="ucb-dim">' + (v.current ? 'current' : 'restoring costs about ' + money(v.fee)) + '</td>' +
+            '<td>' + (v.current ? '' : '<input type="button" class="ucb-rs-restore" data-v="' + i + '" value="Restore as a copy">') + '</td></tr>';
+        });
+        $cell.html(html + '</tbody></table>').data('versions', r.versions).data('path', target);
+      });
+    });
+
+    $table.on('click', '.ucb-rs-restore', function () {
+      const $cell = $(this).closest('td[colspan]');
+      const v = $cell.data('versions')[Number($(this).data('v'))];
+      const target = $cell.data('path');
+      let text = 'This copies the version uploaded ' + when(v.uploaded) + ' to a new file in the cloud:\n\n' + v.restored_as + '\n\n' +
+        'Nothing is replaced. One-time fee about ' + money(v.fee) + '; the copy adds ' + money(v.monthly) + ' a month';
+      if (v.min_days) text += ' and is billed for at least ' + v.min_days + ' days';
+      if (!window.confirm(text + '.\n\nRestore this version?')) return;
+      message($msg, 'Restoring…');
+      $msg.removeClass('ucb-ok');
+      api('restore_version', { remote: remote, path: target, generation: v.generation }).then(function (r) {
+        if (!r.ok) return message($msg, r.error, true);
+        open(path, 'Restored as "' + r.restored + '". Use Download to bring it to the server.');
+      });
+    });
+
+    $dir.on('input', function () { dirDirty = true; });
+    $('#ucb-rs-dir-save').on('click', function () {
+      api('save_settings', { settings: JSON.stringify({ restore_dir: $dir.val() }) }).then(function (r) {
+        if (!r.ok) return message($dirMsg, r.error, true);
+        dirDirty = false;
+        setState(r);
+        message($dirMsg, 'Saved.');
+      });
+    });
+
+    start(function (s) {
+      if (!dirDirty && !$dir.is(':focus')) $dir.val(s.settings.restore_dir);
+
+      const map = {};
+      s.footprint.remotes.forEach(function (r) { map[r.remote] = r.remote + ' (' + r.plans.join(', ') + ')'; });
+      const key = JSON.stringify(map);
+      if (key !== remoteList) {
+        remoteList = key;
+        const names = Object.keys(map);
+        if (!names.length) {
+          $remote.hide();
+          message($msg, 'No plan has a remote yet, so there is nothing to browse.');
+          $msg.removeClass('ucb-ok');
+        } else {
+          if (names.indexOf(remote) === -1) remote = names[0];
+          $remote.show().html(options(map, remote));
+          open('');
+        }
+      }
+
+      const d = s.download;
+      if (d.active && (d.running || sawDownload)) {
+        sawDownload = true;
+        if (d.running) {
+          message($dirMsg, 'Downloading "' + d.path + '"…');
+          $dirMsg.removeClass('ucb-ok');
+        } else if (d.ok) {
+          message($dirMsg, 'Downloaded to ' + d.dest + '. Files that were already there were skipped.');
+        } else {
+          message($dirMsg, 'The download failed: ' + d.error, true);
+        }
+      }
+    });
+  }
+
   // ---- Restore and Help tab -------------------------------------------------
 
   function initHelp() {
@@ -716,5 +884,5 @@ window.UCB = window.UCB || (function ($) {
     });
   }
 
-  return { initEstimate: initEstimate, initShares: initShares, initRun: initRun, initHistory: initHistory, initHelp: initHelp, refresh: refresh };
+  return { initEstimate: initEstimate, initShares: initShares, initRun: initRun, initHistory: initHistory, initRestore: initRestore, initHelp: initHelp, refresh: refresh };
 })(jQuery);

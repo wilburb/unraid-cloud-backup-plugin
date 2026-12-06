@@ -112,4 +112,12 @@ check('scan excludes are cleaned and de-duplicated', $s['scan_excludes'] === 'sy
 check('settings are read back', UcbConfig::settings()['scan_excludes'] === 'system isos');
 check('an empty exclude list is allowed', UcbConfig::saveSettings(['scan_excludes' => ''])['scan_excludes'] === '');
 
+$base = UcbConfig::SETTING_DEFAULTS;
+check('no restore folder by default', $base['restore_dir'] === '');
+check('a restore folder inside a share is accepted, without its trailing slash',
+    UcbConfig::normalizeRunSettings(['restore_dir' => ' /mnt/user/restore/ '], $base)['restore_dir'] === '/mnt/user/restore');
+$badDir = fn(string $d) => rejects(fn() => UcbConfig::normalizeRunSettings(['restore_dir' => $d], $base), 'restore folder');
+check('the restore folder must be inside a share or disk', $badDir('/mnt/user') && $badDir('/mnt') && $badDir('/boot/restore')
+    && $badDir('restore') && $badDir('/mnt/user/../../etc') && $badDir("/mnt/user/re\nstore"));
+
 finish();

@@ -248,6 +248,84 @@ last() {
   [[ "$output" == "a.jpg|"*"immutable file modified" ]]
 }
 
+# api QUERY: call a web action the way the interface does; the reply goes to $T/api.json.
+api() {
+  php -r 'require $argv[1] . "/include/Api.php"; parse_str($argv[2], $post); echo json_encode(UcbApi::handle($post)), "\n";' \
+    "$PLUG" "$1" >"$T/api.json" 2>/dev/null
+}
+
+reply() {
+  jq -r "$1" "$T/api.json"
+}
+
+wait_for_download() {
+  for _ in $(seq 1 100); do
+    [ "$(cat "$CB_TMP_DIR/download.rc" 2>/dev/null)" != "running" ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+@test "the restore tab lists the cloud copy" {
+  backup --plan archive
+  api 'action=browse&remote=enc&path=photos'
+  [ "$(reply '.ok')" = "true" ]
+  [ "$(reply '[.entries[] | .name + (if .dir then "/" else "" end)] | join(",")')" = "2020/,a.jpg" ]
+  [ "$(reply '.entries[1].size')" = "12" ]
+  # The fake bucket is not Google Cloud Storage, so no version history is offered.
+  [ "$(reply '.versions')" = "false" ]
+
+  api 'action=browse&remote=enc&path=photos/never-uploaded'
+  [ "$(reply '.ok')" = "true" ]
+  [ "$(reply '.entries | length')" = "0" ]
+  api 'action=browse&remote=bucket&path='
+  [ "$(reply '.ok')" = "false" ]
+  api 'action=browse&remote=enc&path=photos/../..'
+  [ "$(reply '.ok')" = "false" ]
+  api 'action=versions&remote=enc&path=photos/a.jpg'
+  [ "$(reply '.ok')" = "false" ]
+  [[ "$(reply '.error')" == *"Google Cloud Storage"* ]]
+}
+
+@test "the encrypted name of a file is the name it has in the bucket" {
+  backup --plan archive
+  run php -r 'require $argv[1] . "/include/Rclone.php"; echo UcbRclone::encryptedPath(UcbConfig::settings(), "enc", "photos/2020/b.jpg"), "\n";' "$PLUG"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ -f "$T/bucket/archive/${lines[-1]}" ]
+}
+
+@test "a download goes to the restore folder and never replaces a file there" {
+  backup --plan archive
+  export CB_MNT_ROOT="$T/mnt"
+  R="$T/mnt/user/restore"
+  api 'action=download_start&remote=enc&path=photos/a.jpg&dir=0'
+  [[ "$(reply '.error')" == *"restore folder first"* ]]
+  printf '{"rclone_config": "%s", "restore_dir": "%s"}\n' "$CONF" "$R" >"$CB_CONFIG_DIR/settings.json"
+  api 'action=download_start&remote=enc&path=photos/a.jpg&dir=0'
+  [[ "$(reply '.error')" == *"does not exist"* ]]
+  mkdir -p "$R"
+
+  api 'action=download_start&remote=enc&path=photos/2020&dir=1'
+  [ "$(reply '.ok')" = "true" ]
+  wait_for_download
+  [ "$(cat "$CB_TMP_DIR/download.rc")" = "0" ]
+  [ "$(cat "$R/enc/photos/2020/b.jpg")" = "second photo" ]
+  api 'action=state'
+  [ "$(reply '.download.ok')" = "true" ]
+
+  printf 'changed locally\n' >"$R/enc/photos/2020/b.jpg"
+  api 'action=download_start&remote=enc&path=photos/2020/b.jpg&dir=0'
+  wait_for_download
+  [ "$(cat "$R/enc/photos/2020/b.jpg")" = "changed locally" ]
+
+  api 'action=download_start&remote=enc&path=photos/a.jpg&dir=0'
+  wait_for_download
+  [ "$(cat "$R/enc/photos/a.jpg")" = "first photo" ]
+  # The shares themselves are untouched.
+  [ ! -e "$CB_USER_ROOT/enc" ]
+}
+
 @test "the array-stop hook does nothing when no run is active" {
   run "$PLUG/event/stopping_svcs"
   [ "$status" -eq 0 ]

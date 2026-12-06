@@ -24,6 +24,7 @@ final class UcbConfig
         'transfers' => 8,
         'checkers' => 16,
         'schedules_enabled' => false,
+        'restore_dir' => '',
     ];
 
     private const RATE_KEYS = ['storage_gib_month', 'min_days', 'class_a_per_1k', 'retrieval_gib', 'egress_gib'];
@@ -347,6 +348,16 @@ final class UcbConfig
         }
         if (array_key_exists('schedules_enabled', $in)) {
             $out['schedules_enabled'] = filter_var($in['schedules_enabled'], FILTER_VALIDATE_BOOLEAN);
+        }
+        if (array_key_exists('restore_dir', $in)) {
+            $dir = rtrim(trim((string)$in['restore_dir']), '/');
+            // CB_MNT_ROOT stands in for /mnt in the tests.
+            $mnt = preg_quote(rtrim(getenv('CB_MNT_ROOT') ?: '/mnt', '/'), '#');
+            if ($dir !== '' && (!preg_match("#^$mnt/[^/]+/[^/]#", $dir) || strlen($dir) > 400
+                || preg_match('/[\x00-\x1f]/', $dir) || preg_match('#(^|/)\.\.?(/|$)#', $dir))) {
+                throw new InvalidArgumentException('The restore folder must be a folder inside a share or disk, such as /mnt/user/restore.');
+            }
+            $out['restore_dir'] = $dir;
         }
         return $out;
     }

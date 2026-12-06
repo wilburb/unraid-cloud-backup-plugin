@@ -156,6 +156,22 @@ final class UcbEstimate
     }
 
     /**
+     * Cost of copying one stored object inside the cloud (restoring an old
+     * version as a new file): the retrieval fee and one write operation now,
+     * plus what the copy adds to the monthly bill.
+     *
+     * @return array{fee: float, monthly: float, min_days: int}
+     */
+    public static function versionCopyCosts(int|float $bytes, array $rate): array
+    {
+        return [
+            'fee' => self::gib($bytes) * (float)$rate['retrieval_gib'] + (float)$rate['class_a_per_1k'] / 1000,
+            'monthly' => self::gib($bytes) * (float)$rate['storage_gib_month'],
+            'min_days' => (int)$rate['min_days'],
+        ];
+    }
+
+    /**
      * Cost of what one run uploaded (or would upload): the storage it adds per
      * month and the one-time fee for the upload operations.
      *

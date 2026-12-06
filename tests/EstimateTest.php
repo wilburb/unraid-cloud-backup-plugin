@@ -119,6 +119,12 @@ $byName = array_column($est['rows'], null, 'name');
 check('a deleted plan means not backed up, with a warning',
     $byName['photos']['plan'] === '' && str_contains(implode(' ', $byName['photos']['warnings']), 'no longer exists'));
 
+$copy = UcbEstimate::versionCopyCosts(10 * $G, $pricing['ARCHIVE']);
+near('copying a stored version pays retrieval and one write', $copy['fee'],
+    10 * $pricing['ARCHIVE']['retrieval_gib'] + $pricing['ARCHIVE']['class_a_per_1k'] / 1000);
+near('the copy adds its storage to the monthly bill', $copy['monthly'], 10 * 0.0012);
+check('the copy starts its own minimum storage period', $copy['min_days'] === 365);
+
 $empty = UcbEstimate::estimate(['shares' => []], [], $plans, $pricing);
 near('empty scan totals zero', $empty['totals']['monthly'], 0.0);
 
