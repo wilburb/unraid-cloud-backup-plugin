@@ -241,10 +241,11 @@ last() {
   backup --plan archive
   log="$(jq -r '.shares[0].log' "$CB_TMP_DIR/run-latest.json")"
   [[ "$log" =~ ^run-[0-9TZ]+-[0-9]+\.1\.log$ ]]
-  run php -r 'require $argv[1] . "/include/Runner.php"; $p = UcbRunner::problems($argv[2]); echo count($p["lines"]), " ", $p["lines"][0]["object"], "\n";' \
+  run php -r 'require $argv[1] . "/include/Runner.php"; foreach (UcbRunner::problems($argv[2])["lines"] as $l) { echo $l["object"], "|", $l["msg"], "\n"; }' \
     "$PLUG" "$log"
   echo "$output"
-  [ "$output" = "1 a.jpg" ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "a.jpg|"*"immutable file modified" ]]
 }
 
 @test "the array-stop hook does nothing when no run is active" {
