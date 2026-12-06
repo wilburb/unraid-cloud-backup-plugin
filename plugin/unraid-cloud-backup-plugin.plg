@@ -17,6 +17,11 @@
         support="https://github.com/&github;/issues">
 
 <CHANGES>
+###2026.12.06a
+- New History tab: past runs, the files that were left alone or failed, and how much is stored in the cloud.
+- New Restore tab: browse the cloud copy, list older versions of a file (Google Cloud Storage), restore one as a copy, and download into a restore folder.
+- New Help tab: restore commands that work without the plugin, and what to keep safe.
+- Use at your own risk: uploads cost real money and estimates are only estimates. See the README.
 ###2026.12.06
 - New "Remotes and Schedule" tab: choose an rclone remote per plan, dry run, run now, and stop.
 - Uploads are add-only. Copy, rolling, and packed plans; a changed file on a "Never overwrite" plan is reported, not replaced.

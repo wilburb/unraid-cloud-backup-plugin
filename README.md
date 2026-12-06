@@ -4,7 +4,25 @@ A cost-aware cloud archive backup plugin for [Unraid](https://unraid.net). It wr
 [rclone](https://rclone.org) and understands cloud storage classes and their billing rules, so cheap
 archive storage stays cheap.
 
-> **Status: early development.** Nothing is installable yet. See [ROADMAP.md](ROADMAP.md).
+> ## Use at your own risk
+>
+> This is a personal project, shared as it is. It comes with no warranty and no support.
+>
+> - **It can cost you real money.** The plugin uploads to a cloud account that bills you. A wrong
+>   plan, a share that changes more than you expected, a large restore, or a bug can produce a much
+>   larger bill than the estimate. Archive storage classes bill every object for a minimum period
+>   (365 days for Google Cloud Storage Archive), so a mistake cannot be undone by deleting what was
+>   uploaded.
+> - **The estimates are estimates.** They come from a built-in price table and a scan of your
+>   shares. The table can be out of date, and it leaves out some charges. Your provider's bill is
+>   the only real figure.
+> - **It is not proven as your only backup.** It has been tested on one server. Check that you can
+>   restore before you rely on it, and keep the encryption passwords somewhere other than the server.
+>   Without them the backup cannot be read by anyone.
+> - **You are responsible** for your cloud account, its costs, its security, and your data.
+>
+> Before the first real upload: set a budget alert in your cloud account (the Terraform here can
+> create one), do a dry run, start with one small share, and look at the bill after a few days.
 
 ## Why
 
@@ -19,36 +37,57 @@ generic sync tools ignore:
 
 ## What it does
 
-1. **Estimates** what each share would cost per month, to upload, and to restore, before anything
-   is uploaded.
-2. **Recommends** a tier per share from its size, file count, and how often it changes.
-3. **Runs** scheduled, encrypted, add-only uploads. It never syncs, moves, or deletes, and by default
-   refuses to overwrite a file that is already archived.
-4. **Reports** what was uploaded, what it costs per month, and what a full restore would cost.
+Everything is configured in the Unraid web interface under *Settings → Cloud Backup*.
 
-Everything is configured in the Unraid web interface under *Settings → Cloud Backup*: which shares to
-back up, which tier each one uses, which rclone remote each tier goes to, and the schedule.
+| Tab | What it is for |
+|---|---|
+| Estimate | Scans the shares and shows what each would cost per month, to upload, and to restore, before anything is uploaded. |
+| Shares and Plans | Defines backup plans and assigns one to each share. Only shares with a saved plan are ever uploaded. |
+| Remotes and Schedule | Chooses the rclone remote for each plan; dry run, run now, stop; optional schedules. |
+| History | Past runs, the files that were left alone or failed, and how much is stored in the cloud. |
+| Restore | Browses the cloud copy with real file names, lists older versions of a file, and downloads into a restore folder. |
+| Help | Restore commands that work without the plugin, and what to keep safe. |
 
-| Tier | Storage class | Behaviour | Good for |
-|---|---|---|---|
-| `archive` | GCS Archive | add-only, never overwrites | photos, home videos, documents |
-| `rolling` | GCS Nearline + delete rule | uploads recent files; the bucket deletes old ones | rotating backup tarballs |
-| `skip` | — | not uploaded | anything you can download again |
+Uploads are encrypted (rclone crypt) and **add-only**: the plugin never syncs, moves, or deletes
+anything in the cloud or in a share. Old objects are removed only by lifecycle rules that you set on
+the bucket.
 
-Version 1 supports Google Cloud Storage. The pricing table is editable and designed so other
-providers can be added.
+A plan combines a storage class, a schedule, a remote, and one of these ways of uploading:
+
+| How it uploads | Behaviour | Good for |
+|---|---|---|
+| Copy, never overwrite | Uploads new files. A file that changed is reported, and the cloud copy is left alone. | photos, home videos, anything that should never change |
+| Copy, overwrite allowed | Uploads new and changed files. With object versioning on the bucket, the replaced copy is kept. | working files, documents |
+| Rolling | Uploads only recent files; a bucket lifecycle rule deletes old ones. | rotating backup files |
+| Packed | Streams one tar archive of the share per run. | folders with very many small files |
+
+Google Cloud Storage is the supported provider. Other rclone remotes can be chosen, but the price
+table, the Terraform, and version history are written for Google Cloud Storage.
 
 ## Requirements
 
 - Unraid 7.0 or later.
 - rclone: built into Unraid 7.2 and later, or the community rclone plugin on older versions.
-- A Google Cloud project. [terraform/](terraform/) creates the two buckets and a service account.
+- A Google Cloud project with billing. [terraform/](terraform/) creates the two buckets, a service
+  account, and optionally a budget alert and version history on the archive bucket.
+
+## Install
+
+In the Unraid web interface, open *Plugins → Install Plugin* and enter:
+
+```
+https://raw.githubusercontent.com/wilburb/unraid-cloud-backup-plugin/main/plugin/unraid-cloud-backup-plugin.plg
+```
+
+Then create the buckets with the Terraform, and set up the rclone remotes as described on the
+*Remotes and Schedule* tab. Schedules are off until you turn them on.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | [SPEC.md](SPEC.md) | Design and build plan |
+| [ROADMAP.md](ROADMAP.md) | What is done and what is not planned |
 | [docs/](docs/) | Verified notes on Unraid plugin conventions, rclone, and GCS pricing |
 | [plugin/](plugin/) | The `.plg` installer |
 | [src/](src/) | Files installed on the server (packaged into the `.txz`) |
