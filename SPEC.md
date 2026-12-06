@@ -347,6 +347,20 @@ Static help with copy-paste commands:
   them (or the whole `rclone.conf`) in a password manager. Losing the flash drive without them
   means the backup is unreadable.
 
+### 4.5 and 4.6 as built (Phase 4, first part)
+
+- `UCB.History.page`: past runs from `history.jsonl`, newest first; a run opens to its shares. Each
+  share record keeps the name of its log, and while that log is still in RAM "Show files" lists the
+  files that were left alone or failed (`UcbRunner::problems`, which only reads `run-*.log` names).
+- Cloud footprint: `scripts/footprint.php` runs `rclone size --json --fast-list` once per remote that
+  a plan uses, in the background, and writes `footprint.json` in RAM. At most once an hour (the spec
+  said once a day; an hour is enough to keep listing costs negligible). The size is what rclone
+  reports through the crypt remote, and old object versions are not counted.
+- `UCB.Help.page`: restore commands, the restore cost per share from the last scan, the old-version
+  procedure with `gcloud`, and the warning about the crypt passwords.
+- Still to build in Phase 4: a restore tab that browses the cloud copy and lists a file's old
+  versions through the Google Cloud Storage API (rclone cannot list them).
+
 ---
 
 ## 5. Non-goals for v1 (put these in `ROADMAP.md`)

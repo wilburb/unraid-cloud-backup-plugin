@@ -1,0 +1,50 @@
+Menu="UCB:4"
+Title="History"
+Tag="history"
+Markdown="false"
+---
+<?php
+$ucb_dir = '/usr/local/emhttp/plugins/unraid-cloud-backup-plugin';
+$ucb_url = '/plugins/unraid-cloud-backup-plugin';
+?>
+<link rel="stylesheet" href="<?= $ucb_url ?>/ucb.css?v=<?= @filemtime("$ucb_dir/ucb.css") ?>">
+<script src="<?= $ucb_url ?>/ucb.js?v=<?= @filemtime("$ucb_dir/ucb.js") ?>"></script>
+
+<div class="ucb" id="ucb-history">
+  <h3>Stored in the cloud</h3>
+  <p class="ucb-note">
+    Measuring lists every object in each remote. It reads no file contents and changes nothing, costs
+    well under a cent for most buckets, and can take a few minutes on a large one. Old versions that the
+    bucket keeps of overwritten files are not counted. The result is kept in memory until the server restarts.
+  </p>
+  <div class="ucb-bar">
+    <input type="button" id="ucb-fp-measure" value="Measure now" disabled>
+    <span class="ucb-msg" id="ucb-fp-status"></span>
+  </div>
+  <table id="ucb-fp-table" style="display:none">
+    <thead>
+      <tr><th>Remote</th><th>Plans</th><th>Storage class</th><th>Objects</th><th>Size</th><th>Per month</th></tr>
+    </thead>
+    <tbody></tbody>
+    <tfoot></tfoot>
+  </table>
+  <ul class="ucb-note" id="ucb-fp-notes"></ul>
+
+  <h3>Past runs</h3>
+  <p class="ucb-note">
+    The last 200 real runs, newest first. Dry runs are not recorded. Click a run to see its shares.
+    The detailed logs are kept in memory for a week and are cleared when the server restarts.
+  </p>
+  <div class="ucb-bar"><span class="ucb-msg" id="ucb-hist-msg"></span></div>
+  <table id="ucb-hist-table" style="display:none">
+    <thead>
+      <tr><th>Finished</th><th>Result</th><th>Shares</th><th>Files</th><th>Size</th><th>Changed, not uploaded</th>
+        <th>Errors</th><th>Adds per month</th><th>Upload fees</th><th>Took</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script>
+$(function () { UCB.initHistory(); });
+</script>

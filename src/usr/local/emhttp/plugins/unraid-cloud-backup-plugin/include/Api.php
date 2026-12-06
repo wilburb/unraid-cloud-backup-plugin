@@ -7,6 +7,7 @@ require_once __DIR__ . '/Config.php';
 require_once __DIR__ . '/Estimate.php';
 require_once __DIR__ . '/Rclone.php';
 require_once __DIR__ . '/Runner.php';
+require_once __DIR__ . '/Footprint.php';
 
 final class UcbApi
 {
@@ -32,6 +33,12 @@ final class UcbApi
                     return self::runStart($post);
                 case 'run_stop':
                     return self::runStop();
+                case 'history':
+                    return ['ok' => true, 'runs' => UcbRunner::history()];
+                case 'problems':
+                    return ['ok' => true] + UcbRunner::problems((string)($post['log'] ?? ''));
+                case 'footprint_start':
+                    return self::footprintStart();
             }
             return ['ok' => false, 'error' => 'Unknown action.'];
         } catch (InvalidArgumentException $e) {
@@ -88,6 +95,7 @@ final class UcbApi
             'plan_cron' => (object)array_map([UcbConfig::class, 'planCron'], $plans),
             'run' => UcbRunner::status(),
             'last_run' => UcbConfig::readJson(UcbConfig::tmpDir() . '/run-latest.json'),
+            'footprint' => UcbFootprint::read($plans, $pricing),
         ];
     }
 
@@ -227,6 +235,36 @@ final class UcbApi
         }
         exec('kill -TERM ' . $pid . ' 2>/dev/null');
         return ['ok' => true];
+    }
+
+    // ---- cloud footprint ----------------------------------------------------
+
+    private static function footprintStart(): array
+    {
+        $plans = UcbConfig::plans(UcbConfig::pricing());
+        $now = UcbFootprint::read($plans, UcbConfig::pricing());
+        if ($now['running']) {
+            return ['ok' => false, 'error' => 'A measurement is already running.'];
+        }
+        if ($now['remotes'] === []) {
+            return ['ok' => false, 'error' => 'No plan has a remote yet, so there is nothing to measure.'];
+        }
+        if ($now['wait'] > 0) {
+            return ['ok' => false, 'error' => sprintf('Measured less than an hour ago. Try again in %d minutes.', (int)ceil($now['wait'] / 60))];
+        }
+        if (UcbRclone::bin() === '') {
+            return ['ok' => false, 'error' => 'rclone is not installed.'];
+        }
+        $tmp = UcbConfig::tmpDir();
+        if (!is_dir($tmp)) {
+            mkdir($tmp, 0777, true);
+        }
+        $cmd = 'setsid ' . escapeshellarg(getenv('CB_PHP') ?: 'php') . ' '
+            . escapeshellarg(UcbConfig::pluginDir() . '/scripts/footprint.php')
+            . ' >/dev/null 2>' . escapeshellarg("$tmp/footprint.log") . ' &';
+        exec($cmd);
+        usleep(300000);
+        return self::state();
     }
 
     /** Structured fields arrive as a JSON string in one form field. */

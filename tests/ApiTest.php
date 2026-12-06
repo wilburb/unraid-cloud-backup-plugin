@@ -130,4 +130,20 @@ check('saving a plan with a remote writes its schedule', $r['ok'] === true && st
 $r = UcbApi::handle(['action' => 'run_start', 'plan' => 'archive']);
 check('run refused when no share is assigned to the plan', $r['ok'] === false && str_contains($r['error'], 'No share'));
 
+// --- history, log problems, cloud footprint ------------------------------------
+$r = UcbApi::handle(['action' => 'history']);
+check('history is empty before any run', $r['ok'] === true && $r['runs'] === []);
+$r = UcbApi::handle(['action' => 'problems', 'log' => '../../etc/passwd']);
+check('problems refuses anything but a run log', $r['ok'] === true && $r['found'] === false);
+$r = UcbApi::handle(['action' => 'state']);
+check('state reports the footprint', $r['footprint']['running'] === false && $r['footprint']['measured_at'] === null
+    && $r['footprint']['remotes'][0]['remote'] === 'enc');
+file_put_contents($dirs['tmp'] . '/footprint.json', json_encode(['measured_epoch' => time(), 'remotes' => ['enc' => ['bytes' => 0, 'count' => 0, 'error' => '']]]));
+$r = UcbApi::handle(['action' => 'footprint_start']);
+check('a second measurement within the hour is refused', $r['ok'] === false && str_contains($r['error'], 'less than an hour'));
+$plans['archive']['remote'] = '';
+UcbApi::handle(['action' => 'save_plans', 'plans' => json_encode($plans)]);
+$r = UcbApi::handle(['action' => 'footprint_start']);
+check('measuring is refused when no plan has a remote', $r['ok'] === false && str_contains($r['error'], 'nothing to measure'));
+
 finish();

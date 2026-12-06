@@ -125,6 +125,32 @@ check('history is capped', count($history) === UcbRunner::HISTORY_MAX);
 check('history keeps the newest lines', json_decode(end($history), true)['n'] === UcbRunner::HISTORY_MAX + 4);
 check('history lines are valid JSON', json_decode($history[0], true)['status'] === 'ok');
 
+// --- reading history and logs --------------------------------------------------
+$runLog = 'run-20260101T020000Z-1234.1.log';
+file_put_contents($dirs['tmp'] . "/$runLog",
+    $line(['level' => 'info', 'msg' => 'Copied (new)', 'object' => 'fine.jpg', 'size' => 5])
+    . $line(['level' => 'error', 'msg' => 'Source and destination exist but do not match: immutable file modified', 'object' => 'edited.jpg'])
+    . $line(['level' => 'error', 'msg' => 'Source and destination exist but do not match: immutable file modified', 'object' => 'edited.jpg'])
+    . $line(['level' => 'error', 'msg' => 'Failed to copy: permission denied', 'object' => 'locked.jpg'])
+    . $line(['level' => 'notice', 'msg' => 'stats', 'stats' => ['bytes' => 5, 'transfers' => 1, 'errors' => 2]]));
+$rec = UcbRunner::record([$row(['rc' => 1, 'log' => $dirs['tmp'] . "/$runLog"]), $row(['share' => 't', 'log' => '/somewhere/else/run-20200101T000000Z-1.1.log'])],
+    $plans, $pricing, 'done', false, 0, 1);
+check('the record keeps only the log file name', $rec['shares'][0]['log'] === $runLog);
+UcbRunner::store($rec);
+file_put_contents($dirs['config'] . '/history.jsonl', "not json\n", FILE_APPEND);
+$runs = UcbRunner::history();
+check('history is read newest first and skips bad lines', count($runs) === UcbRunner::HISTORY_MAX && $runs[0]['shares'][0]['share'] === 's'
+    && $runs[1]['n'] === UcbRunner::HISTORY_MAX + 4);
+check('history says whether each log is still in RAM', $runs[0]['shares'][0]['log_here'] === true && $runs[0]['shares'][1]['log_here'] === false);
+
+$p = UcbRunner::problems($runLog);
+check('problems lists each failing file once', $p['found'] === true && array_column($p['lines'], 'object') === ['edited.jpg', 'locked.jpg'] && $p['more'] === false);
+check('problems can be capped', UcbRunner::problems($runLog, 1)['more'] === true);
+file_put_contents($dirs['tmp'] . '/secret.txt', json_encode(['level' => 'error', 'msg' => 'private']) . "\n");
+check('only run logs can be read', UcbRunner::problems('secret.txt')['found'] === false
+    && UcbRunner::problems('../tmp/' . $runLog)['found'] === false && UcbRunner::problems('run.state')['found'] === false);
+check('a log that is gone is reported as not found', UcbRunner::problems('run-20260101T020000Z-1234.2.log')['found'] === false);
+
 // --- run status --------------------------------------------------------------
 check('no state file = not running', UcbRunner::status()['running'] === false);
 $live = $dirs['tmp'] . '/live.log';
@@ -208,5 +234,30 @@ check('no remote is flagged', str_contains($notes['none'][0], 'No remote'));
 putenv('CB_RCLONE=' . $dirs['tmp'] . '/no-such-rclone');
 $info = UcbRclone::info(UcbConfig::settings());
 check('missing rclone is reported, not fatal', $info['installed'] === false && $info['remotes'] === []);
+
+// --- cloud footprint -----------------------------------------------------------
+require_once plugin_dir() . '/include/Footprint.php';
+$twoOnOne = UcbConfig::normalizePlans(['a' => $plan(['name' => 'A']), 'b' => $plan(['name' => 'B', 'immutable' => false]),
+    'c' => $plan(['name' => 'C', 'remote' => ''])], $pricing);
+check('plans that share a remote are measured once', UcbFootprint::targets($twoOnOne) === ['enc' => ['class' => 'ARCHIVE', 'plans' => ['A', 'B']]]);
+
+$fp = UcbFootprint::read($plans, $pricing);
+check('nothing measured yet', $fp['running'] === false && $fp['measured_at'] === null && $fp['wait'] === 0
+    && array_column($fp['remotes'], 'measured') === [false, false]);
+
+$stub = $dirs['tmp'] . '/rclone-stub';
+file_put_contents($stub, "#!/bin/sh\ncase \"\$*\" in\n  *' enc:') echo '{\"count\":3,\"bytes\":2147483648,\"sizeless\":0}' ;;\n"
+    . "  *) echo 'first line' >&2; echo 'bucket not found' >&2; exit 3 ;;\nesac\n");
+chmod($stub, 0755);
+putenv("CB_RCLONE=$stub");
+UcbConfig::saveSettings(['rclone_config' => $dirs['tmp'] . '/rclone.conf']);
+UcbFootprint::measure($plans, UcbConfig::settings());
+$fp = UcbFootprint::read($plans, $pricing);
+$byRemote = array_column($fp['remotes'], null, 'remote');
+check('a measured remote reports objects and size', $byRemote['enc']['count'] === 3 && $byRemote['enc']['bytes'] === 2147483648.0 && $byRemote['enc']['error'] === '');
+near('monthly cost uses the plan class rate', $byRemote['enc']['monthly'], 2 * 0.0012);
+check('a remote that fails reports the last error line', $byRemote['encroll']['measured'] === true && $byRemote['encroll']['error'] === 'bucket not found');
+near('the total leaves out failed remotes', $fp['monthly'], 2 * 0.0012);
+check('a new measurement must wait', $fp['measured_at'] !== null && $fp['wait'] > 3500 && $fp['wait'] <= UcbFootprint::MIN_GAP);
 
 finish();

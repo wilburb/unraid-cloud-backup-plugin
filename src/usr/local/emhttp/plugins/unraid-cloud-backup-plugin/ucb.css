@@ -31,3 +31,8 @@
 .ucb table.ucb-form input[type=text] { width: 22em; }
 .ucb pre { white-space: pre; overflow-x: auto; padding: 10px; border: 1px solid rgba(128, 128, 128, .25); font-size: .9em; line-height: 1.4; }
 .ucb h3 { margin: 1.5em 0 .3em; }
+.ucb tr.ucb-run-row { cursor: pointer; }
+.ucb tr.ucb-run-detail > td { text-align: left; white-space: normal; padding: 0 0 1em 2em; }
+.ucb table.ucb-inner { margin: .3em 0; width: auto; }
+.ucb table.ucb-inner td.ucb-dim { text-align: left; }
+.ucb .ucb-problem-list li { font-family: monospace; word-break: break-all; }

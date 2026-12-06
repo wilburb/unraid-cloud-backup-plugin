@@ -223,6 +223,30 @@ last() {
   grep -q -- '-i alert' "$T/notify.log"
 }
 
+@test "the cloud footprint counts what was uploaded and reports a remote it cannot read" {
+  backup --plan archive
+  run php "$PLUG/scripts/footprint.php"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.remotes.enc.count' "$CB_TMP_DIR/footprint.json")" = "2" ]
+  [ "$(jq -r '.remotes.enc.bytes' "$CB_TMP_DIR/footprint.json")" = "25" ]
+  [ "$(jq -r '.remotes.enc.error' "$CB_TMP_DIR/footprint.json")" = "" ]
+  # Nothing was uploaded to the rolling remote, so its folder does not exist yet.
+  [ "$(jq -r '.remotes.encroll.error' "$CB_TMP_DIR/footprint.json")" != "" ]
+  [ "$(cat "$CB_TMP_DIR/footprint.pid")" = "0" ]
+}
+
+@test "a finished run can be read back with the files that were left alone" {
+  backup --plan archive
+  printf 'first photo, edited later\n' >"$CB_USER_ROOT/photos/a.jpg"
+  backup --plan archive
+  log="$(jq -r '.shares[0].log' "$CB_TMP_DIR/run-latest.json")"
+  [[ "$log" =~ ^run-[0-9TZ]+-[0-9]+\.1\.log$ ]]
+  run php -r 'require $argv[1] . "/include/Runner.php"; $p = UcbRunner::problems($argv[2]); echo count($p["lines"]), " ", $p["lines"][0]["object"], "\n";' \
+    "$PLUG" "$log"
+  echo "$output"
+  [ "$output" = "1 a.jpg" ]
+}
+
 @test "the array-stop hook does nothing when no run is active" {
   run "$PLUG/event/stopping_svcs"
   [ "$status" -eq 0 ]

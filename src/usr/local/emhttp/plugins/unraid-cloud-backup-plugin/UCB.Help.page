@@ -1,0 +1,116 @@
+Menu="UCB:5"
+Title="Restore and Help"
+Tag="life-ring"
+Markdown="false"
+---
+<?php
+$ucb_dir = '/usr/local/emhttp/plugins/unraid-cloud-backup-plugin';
+$ucb_url = '/plugins/unraid-cloud-backup-plugin';
+?>
+<link rel="stylesheet" href="<?= $ucb_url ?>/ucb.css?v=<?= @filemtime("$ucb_dir/ucb.css") ?>">
+<script src="<?= $ucb_url ?>/ucb.js?v=<?= @filemtime("$ucb_dir/ucb.js") ?>"></script>
+
+<div class="ucb" id="ucb-help">
+  <h3>Keep these safe, away from the server</h3>
+  <div class="ucb-note">
+    <p class="ucb-error">
+      The two passwords of each encrypted remote are the only way to read the backup. They cannot be
+      recovered from the cloud.
+    </p>
+    <ul>
+      <li>Save both passwords of every encrypted remote in a password manager, or save a copy of the whole
+        rclone config file (<span id="ucb-help-config">its path is shown on the Remotes and Schedule tab</span>).</li>
+      <li>Save the service account key file too, or be ready to create a new one in your cloud project.</li>
+      <li>If the flash drive is lost and you have none of these, the backup is unreadable.</li>
+    </ul>
+  </div>
+
+  <h3>Where each plan's files are</h3>
+  <p class="ucb-note">
+    Use the remote name from this table in place of <code>REMOTE</code> in the commands below. A share is a
+    folder of the same name at the top of its remote. Packed plans keep their archives under
+    <code>_packed/SHARE/</code>.
+  </p>
+  <table id="ucb-help-plans" class="ucb-left" style="display:none">
+    <thead><tr><th>Plan</th><th>Remote</th><th>How it uploads</th><th>Shares</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Restoring</h3>
+  <div class="ucb-note">
+    <p>
+      Run these in the Unraid terminal. Restore into a new folder, not over the share, and check the result
+      before you put anything back. Every command here only reads from the cloud.
+    </p>
+<pre>
+# See what is in the cloud for a share
+rclone lsf -R REMOTE:SHARE | head -n 50
+
+# Restore one folder
+rclone copy REMOTE:SHARE/some/folder /mnt/user/restore/SHARE/some/folder --progress
+
+# Restore one file
+rclone copy "REMOTE:SHARE/some/folder/file.ext" /mnt/user/restore/SHARE/some/folder --progress
+
+# Restore a whole share
+rclone copy REMOTE:SHARE /mnt/user/restore/SHARE --progress
+
+# Packed plans: list the archives, then unpack one
+rclone lsf REMOTE:_packed/SHARE/
+rclone cat "REMOTE:_packed/SHARE/ARCHIVE.tar" | tar -xf - -C /mnt/user/restore
+</pre>
+    <p>
+      Restoring costs money: a retrieval fee for the colder storage classes plus the provider's download
+      (egress) fee. The table shows the cost of bringing back one complete copy of each share, from the last scan.
+    </p>
+  </div>
+  <table id="ucb-help-costs" style="display:none">
+    <thead><tr><th>Share</th><th>Plan</th><th>Size</th><th>Full restore</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="ucb-note" id="ucb-help-noscan" style="display:none">
+    Scan the shares on the Estimate tab to see what a restore of each would cost.
+  </p>
+
+  <h3>Getting back an older version of a file</h3>
+  <div class="ucb-note">
+    <p>
+      This applies to plans with <b>Never overwrite</b> off, on a Google Cloud Storage bucket that has object
+      versioning turned on (the project's Terraform does this with <code>archive_old_version_days</code>).
+      When such a plan uploads a changed file, the bucket keeps the copy it replaced. rclone cannot list those
+      older copies, so two of the three steps use the <code>gcloud</code> tool on any computer signed in to your
+      cloud project.
+    </p>
+<pre>
+# 1. Unraid terminal: find the file's encrypted name. The second column is the name in the bucket.
+rclone cryptdecode --reverse REMOTE: "SHARE/some/folder/file.ext"
+
+# 2. gcloud: list the stored versions of that name, with size and upload time
+gcloud storage ls -a -l "gs://BUCKET/ENCRYPTED-NAME"
+
+# 3. gcloud: make the version you want the current one again (its number is after the #)
+gcloud storage cp "gs://BUCKET/ENCRYPTED-NAME#NUMBER" "gs://BUCKET/ENCRYPTED-NAME"
+</pre>
+    <p>
+      Step 3 loses nothing: the copy it replaces becomes an older version in turn. Then restore the file with
+      the commands above. If the edited file is still in the share, the next run of the plan uploads it again as
+      the newest version, so restore first.
+    </p>
+  </div>
+
+  <h3>What the plugin does and does not do</h3>
+  <div class="ucb-note">
+    <ul>
+      <li>It only adds to the cloud. It never removes or changes anything there or in your shares. Old objects
+        are removed only by lifecycle rules you set on the bucket.</li>
+      <li>Only shares with a saved plan are uploaded. A suggested plan is never acted on.</li>
+      <li>A file removed from a share stays in the cloud. A renamed or moved file is uploaded again under its new name.</li>
+      <li>Logs and scan results are kept in memory under <code>/tmp/unraid-cloud-backup-plugin</code> and are
+        cleared when the server restarts. Settings and the run history are on the flash drive.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+$(function () { UCB.initHelp(); });
+</script>

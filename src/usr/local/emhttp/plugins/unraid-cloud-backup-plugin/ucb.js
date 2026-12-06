@@ -54,7 +54,7 @@ window.UCB = window.UCB || (function ($) {
     state = s;
     listeners.forEach(function (fn) { fn(s); });
     clearTimeout(timer);
-    if ((s.scanning && s.scanning.running) || (s.run && s.run.running)) timer = setTimeout(refresh, 2000);
+    if ((s.scanning && s.scanning.running) || (s.run && s.run.running) || (s.footprint && s.footprint.running)) timer = setTimeout(refresh, 2000);
   }
 
   function refresh() {
@@ -476,7 +476,7 @@ window.UCB = window.UCB || (function ($) {
       if (last.dry_run) $notes.append($('<li>').text('A dry run uploads nothing. Files and size are what a real run would upload.'));
       if (last.conflicts) {
         $notes.append($('<li>').text('"Changed, not uploaded" counts files that are already in the cloud but differ from the local copy in size or date. ' +
-          'They were left alone because the plan never overwrites. The log in /tmp/unraid-cloud-backup-plugin names them.'));
+          'They were left alone because the plan never overwrites. After a real run, the History tab names them.'));
       }
     }
 
@@ -538,5 +538,183 @@ window.UCB = window.UCB || (function ($) {
     });
   }
 
-  return { initEstimate: initEstimate, initShares: initShares, initRun: initRun, refresh: refresh };
+  // ---- History tab ----------------------------------------------------------
+
+  const RESULTS = { ok: 'Finished', warning: 'Finished with warnings', failed: 'Failed', interrupted: 'Stopped' };
+
+  function took(run) {
+    const sec = Math.max(0, Math.round((new Date(run.end) - new Date(run.start)) / 1000));
+    if (isNaN(sec)) return '';
+    if (sec < 60) return sec + ' s';
+    if (sec < 3600) return Math.round(sec / 60) + ' min';
+    return (sec / 3600).toFixed(1) + ' h';
+  }
+
+  function initHistory() {
+    const $root = $('#ucb-history');
+    if (!$root.length || $root.data('ready')) return;
+    $root.data('ready', true);
+
+    const $fpMsg = $('#ucb-fp-status');
+    const $fpBtn = $('#ucb-fp-measure');
+    const $histMsg = $('#ucb-hist-msg');
+    const $hist = $('#ucb-hist-table');
+    let runs = [];
+    let lastEnd = null;
+    let wasRunning = false;
+
+    function renderFootprint(s) {
+      const fp = s.footprint;
+      const $notes = $('#ucb-fp-notes').empty();
+      $fpBtn.prop('disabled', fp.running || !fp.remotes.length || !s.rclone.installed);
+      if (fp.running) {
+        message($fpMsg, 'Measuring…');
+        $fpMsg.removeClass('ucb-ok');
+      } else if ($fpMsg.data('sticky')) {
+        $fpMsg.data('sticky', false);
+      } else if (!fp.remotes.length) {
+        message($fpMsg, 'No plan has a remote yet.');
+        $fpMsg.removeClass('ucb-ok');
+      } else {
+        message($fpMsg, fp.measured_at ? 'Measured ' + when(fp.measured_at) : 'Not measured since the server started.');
+        $fpMsg.removeClass('ucb-ok');
+      }
+      const measured = fp.remotes.filter(function (r) { return r.measured; });
+      let rows = '';
+      measured.forEach(function (r) {
+        rows += '<tr><td>' + esc(r.remote) + '</td><td>' + esc(r.plans.join(', ')) + '</td>' +
+          '<td>' + esc(s.classes[r.class] ? s.classes[r.class].label : r.class) + '</td>' +
+          '<td>' + (r.error ? '–' : num(r.count)) + '</td><td>' + (r.error ? '–' : size(r.bytes)) + '</td>' +
+          '<td>' + (r.error ? '–' : money(r.monthly)) + '</td></tr>';
+        if (r.error) $notes.append($('<li>').text(r.remote + ' could not be measured: ' + r.error));
+      });
+      $('#ucb-fp-table').toggle(measured.length > 0).find('tbody').html(rows);
+      $('#ucb-fp-table tfoot').html(measured.length > 1
+        ? '<tr><td>Total</td><td></td><td></td><td></td><td></td><td>' + money(fp.monthly) + '</td></tr>' : '');
+      if (measured.length) {
+        $notes.append($('<li>').text('The monthly figure is storage only, at the price of the plan\'s storage class. ' +
+          'Minimum storage periods, old versions, and fees are not included.'));
+      }
+    }
+
+    function detail(run, index) {
+      let html = '<td colspan="10"><table class="ucb-inner"><thead><tr><th>Share</th><th>Plan</th><th>Files</th><th>Size</th>' +
+        '<th>Changed, not uploaded</th><th>Errors</th><th>Adds per month</th><th>Upload fees</th><th></th></tr></thead><tbody>';
+      run.shares.forEach(function (sh, i) {
+        const hasProblems = (sh.conflicts || sh.errors) && sh.log_here;
+        html += '<tr><td>' + esc(sh.share) + '</td><td>' + esc(planName(state, sh.plan)) + '</td>' +
+          '<td>' + num(sh.files) + '</td><td>' + size(sh.bytes) + '</td><td>' + num(sh.conflicts) + '</td>' +
+          '<td>' + num(sh.errors) + '</td><td>' + money(sh.added_monthly) + '</td><td>' + money(sh.upload_ops) + '</td>' +
+          '<td>' + (hasProblems ? '<input type="button" class="ucb-problems" data-run="' + index + '" data-share="' + i + '" value="Show files">' : '') + '</td></tr>';
+        const notes = [sh.note, sh.last_error].filter(Boolean);
+        if (notes.length) html += '<tr><td colspan="9" class="ucb-dim">' + esc(notes.join(' ')) + '</td></tr>';
+        if ((sh.conflicts || sh.errors) && !sh.log_here) {
+          html += '<tr><td colspan="9" class="ucb-dim">The log that names the files is no longer in memory.</td></tr>';
+        }
+      });
+      if (!run.shares.length) html += '<tr><td colspan="9" class="ucb-dim">' + esc(run.message || 'No shares were uploaded.') + '</td></tr>';
+      return html + '</tbody></table><div class="ucb-problem-list"></div></td>';
+    }
+
+    function renderHistory() {
+      let rows = '';
+      runs.forEach(function (run, i) {
+        rows += '<tr class="ucb-run-row" data-run="' + i + '"><td>' + esc(when(run.end)) + '</td>' +
+          '<td' + (run.status === 'ok' ? '' : ' class="ucb-error"') + '>' + esc(RESULTS[run.status] || run.status) + '</td>' +
+          '<td>' + num(run.shares.length) + '</td><td>' + num(run.files) + '</td><td>' + size(run.bytes) + '</td>' +
+          '<td>' + num(run.conflicts) + '</td><td>' + num(run.errors) + '</td>' +
+          '<td>' + money(run.added_monthly) + '</td><td>' + money(run.upload_ops) + '</td><td>' + esc(took(run)) + '</td></tr>';
+      });
+      $hist.toggle(runs.length > 0).find('tbody').html(rows);
+      message($histMsg, runs.length ? '' : 'No runs recorded yet.');
+      $histMsg.removeClass('ucb-ok');
+    }
+
+    function loadHistory() {
+      api('history').then(function (r) {
+        if (!r.ok) return message($histMsg, r.error, true);
+        runs = r.runs;
+        renderHistory();
+      });
+    }
+
+    $hist.on('click', '.ucb-run-row', function () {
+      const $row = $(this);
+      const $next = $row.next('.ucb-run-detail');
+      if ($next.length) return $next.remove();
+      const i = Number($row.data('run'));
+      $row.after($('<tr class="ucb-run-detail">').html(detail(runs[i], i)));
+    });
+
+    $hist.on('click', '.ucb-problems', function () {
+      const sh = runs[Number($(this).data('run'))].shares[Number($(this).data('share'))];
+      const $list = $(this).closest('td[colspan]').find('.ucb-problem-list').text('Reading the log…');
+      api('problems', { log: sh.log }).then(function (r) {
+        if (!r.ok || !r.found) return $list.text(r.error || 'The log is no longer in memory.');
+        const $ul = $('<ul class="ucb-note">');
+        r.lines.forEach(function (l) {
+          const changed = l.msg.indexOf('immutable file modified') !== -1;
+          $ul.append($('<li>').text((l.object ? l.object + ': ' : '') + (changed ? 'changed locally, cloud copy left alone' : l.msg)));
+        });
+        if (r.more) $ul.append($('<li>').text('More lines were left out.'));
+        if (!r.lines.length) $ul.append($('<li>').text('The log names no files.'));
+        $list.empty().append($('<p>').text(sh.share + ':')).append($ul);
+      });
+    });
+
+    $fpBtn.on('click', function () {
+      $fpBtn.prop('disabled', true);
+      api('footprint_start').then(function (r) {
+        if (!r.ok) {
+          $fpMsg.data('sticky', true);
+          message($fpMsg, r.error, true);
+          return refresh();
+        }
+        setState(r);
+      });
+    });
+
+    start(function (s) {
+      renderFootprint(s);
+      // Load the list at first, and again when a run ends while the tab is open.
+      const end = s.last_run ? s.last_run.end : '';
+      if (lastEnd === null || (end !== lastEnd && !s.run.running) || (wasRunning && !s.run.running)) loadHistory();
+      lastEnd = end;
+      wasRunning = s.run.running;
+    });
+  }
+
+  // ---- Restore and Help tab -------------------------------------------------
+
+  function initHelp() {
+    const $root = $('#ucb-help');
+    if (!$root.length || $root.data('ready')) return;
+    $root.data('ready', true);
+
+    start(function (s) {
+      if (s.rclone.config) $('#ucb-help-config').text(s.rclone.config);
+
+      let rows = '';
+      Object.keys(s.plans).forEach(function (id) {
+        const plan = s.plans[id];
+        rows += '<tr><td>' + esc(plan.name) + '</td><td>' + (plan.remote ? '<code>' + esc(plan.remote) + '</code>' : '(none)') + '</td>' +
+          '<td>' + esc(MODES[plan.mode] || plan.mode) + '</td><td>' + num(s.plan_shares[id]) + '</td></tr>';
+      });
+      $('#ucb-help-plans').toggle(rows !== '').find('tbody').html(rows);
+
+      const est = s.estimate;
+      let costs = '';
+      if (est) {
+        est.rows.forEach(function (row) {
+          if (!row.plan || !row.assigned) return;
+          costs += '<tr><td>' + esc(row.name) + '</td><td>' + esc(planName(s, row.plan)) + '</td>' +
+            '<td>' + size(row.bytes) + '</td><td>' + money(row.costs.restore) + '</td></tr>';
+        });
+      }
+      $('#ucb-help-costs').toggle(costs !== '').find('tbody').html(costs);
+      $('#ucb-help-noscan').toggle(!est);
+    });
+  }
+
+  return { initEstimate: initEstimate, initShares: initShares, initRun: initRun, initHistory: initHistory, initHelp: initHelp, refresh: refresh };
 })(jQuery);

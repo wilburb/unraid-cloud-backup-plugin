@@ -189,7 +189,7 @@ final class UcbRunner
             $rate = $pricing[$plans[$r['plan']]['class'] ?? ''] ?? null;
             $costs = $rate ? UcbEstimate::uploadCosts($s['bytes'], $s['files'], $rate) : ['monthly' => 0.0, 'upload_ops' => 0.0];
             $shares[] = ['share' => $r['share'], 'plan' => $r['plan'], 'mode' => $r['mode'], 'ok' => $ok] + $s
-                + ['added_monthly' => $costs['monthly'], 'upload_ops' => $costs['upload_ops']];
+                + ['added_monthly' => $costs['monthly'], 'upload_ops' => $costs['upload_ops'], 'log' => basename((string)$r['log'])];
             $total['files'] += $s['files'];
             $total['bytes'] += $s['bytes'];
             $total['errors'] += $s['errors'];
@@ -282,6 +282,83 @@ final class UcbRunner
         if (file_put_contents($part, implode("\n", $lines) . "\n") === false || !rename($part, $file)) {
             throw new RuntimeException("cannot write $file");
         }
+    }
+
+    /**
+     * Past runs from the history file, newest first. Each share entry gains
+     * 'log_here': whether its log is still in RAM.
+     */
+    public static function history(): array
+    {
+        $file = UcbConfig::configDir() . '/history.jsonl';
+        $lines = is_readable($file) ? file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
+        $tmp = UcbConfig::tmpDir();
+        $runs = [];
+        foreach (array_reverse(is_array($lines) ? $lines : []) as $line) {
+            $run = json_decode($line, true);
+            if (!is_array($run) || !isset($run['start'], $run['status']) || !is_array($run['shares'] ?? null)) {
+                continue;
+            }
+            foreach ($run['shares'] as &$share) {
+                $log = (string)($share['log'] ?? '');
+                $share['log_here'] = self::isLogName($log) && is_file("$tmp/$log");
+            }
+            unset($share);
+            $runs[] = $run;
+        }
+        return $runs;
+    }
+
+    /** Log names are made by run.sh; nothing else may be read through the interface. */
+    public static function isLogName(string $name): bool
+    {
+        return preg_match('/^run-\d{8}T\d{6}Z-\d+\.\d+\.log$/', $name) === 1;
+    }
+
+    /**
+     * The warnings and errors in one share's log, for the interface: which files
+     * were left alone or failed, and why.
+     *
+     * @return array{found:bool, lines:array<int, array{level:string, object:string, msg:string}>, more:bool}
+     */
+    public static function problems(string $logName, int $max = 200): array
+    {
+        $file = UcbConfig::tmpDir() . '/' . $logName;
+        if (!self::isLogName($logName) || !is_file($file)) {
+            return ['found' => false, 'lines' => [], 'more' => false];
+        }
+        $seen = [];
+        $lines = [];
+        $more = false;
+        $fh = @fopen($file, 'r');
+        while ($fh !== false && ($line = fgets($fh)) !== false) {
+            if (!preg_match('/"level":\s*"(error|warning|critical)"/i', $line)) {
+                continue;
+            }
+            $row = json_decode($line, true);
+            if (!is_array($row)) {
+                continue;
+            }
+            $entry = [
+                'level' => strtolower((string)($row['level'] ?? '')),
+                'object' => substr((string)($row['object'] ?? ''), 0, 500),
+                'msg' => substr((string)($row['msg'] ?? ''), 0, 500),
+            ];
+            $key = $entry['object'] . "\0" . $entry['msg'];
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            if (count($lines) >= $max) {
+                $more = true;
+                break;
+            }
+            $lines[] = $entry;
+        }
+        if ($fh !== false) {
+            fclose($fh);
+        }
+        return ['found' => true, 'lines' => $lines, 'more' => $more];
     }
 
     /**
