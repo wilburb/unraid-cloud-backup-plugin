@@ -17,6 +17,10 @@
         support="https://github.com/&github;/issues">
 
 <CHANGES>
+###2026.12.06
+- New "Remotes and Schedule" tab: choose an rclone remote per plan, dry run, run now, and stop.
+- Uploads are add-only. Copy, rolling, and packed plans; a changed file on a "Never overwrite" plan is reported, not replaced.
+- Optional schedules (off until you turn them on), a notification after each run, and a running upload stops cleanly when the array stops.
 ###2026.12.04
 - First test release: share scan, cost estimate, backup plans, and a plan per share.
 - Nothing is uploaded yet.
