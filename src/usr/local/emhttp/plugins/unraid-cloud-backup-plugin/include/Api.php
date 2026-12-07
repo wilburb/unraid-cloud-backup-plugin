@@ -9,6 +9,7 @@ require_once __DIR__ . '/Rclone.php';
 require_once __DIR__ . '/Runner.php';
 require_once __DIR__ . '/Footprint.php';
 require_once __DIR__ . '/Gcs.php';
+require_once __DIR__ . '/Index.php';
 
 final class UcbApi
 {
@@ -50,6 +51,10 @@ final class UcbApi
                     return self::restoreVersion($post);
                 case 'download_start':
                     return self::downloadStart($post);
+                case 'index_start':
+                    return self::indexStart($post);
+                case 'search':
+                    return self::search($post);
             }
             return ['ok' => false, 'error' => 'Unknown action.'];
         } catch (InvalidArgumentException $e) {
@@ -85,6 +90,9 @@ final class UcbApi
         }
         $settings = UcbConfig::settings();
         $rclone = UcbRclone::info($settings);
+        $footprint = UcbFootprint::read($plans, $pricing);
+        $index = UcbIndex::read($plans, $pricing, $footprint, $estimate);
+        $index['remotes'] = (object)$index['remotes'];
 
         return [
             'ok' => true,
@@ -106,7 +114,8 @@ final class UcbApi
             'plan_cron' => (object)array_map([UcbConfig::class, 'planCron'], $plans),
             'run' => UcbRunner::status(),
             'last_run' => UcbConfig::readJson(UcbConfig::tmpDir() . '/run-latest.json'),
-            'footprint' => UcbFootprint::read($plans, $pricing),
+            'footprint' => $footprint,
+            'index' => $index,
             'download' => self::downloadStatus(),
         ];
     }
@@ -449,6 +458,45 @@ final class UcbApi
         exec('setsid sh -c ' . escapeshellarg($script) . ' >/dev/null 2>&1 &');
         usleep(300000);
         return self::state();
+    }
+
+    // ---- restore: search by name -----------------------------------------------
+
+    /**
+     * List every file name on a remote, in the background. Listing costs a
+     * little, so the request must say the estimate was shown and agreed to.
+     */
+    private static function indexStart(array $post): array
+    {
+        [$remote] = self::restoreRemote($post);
+        if ((string)($post['agreed'] ?? '') !== '1') {
+            return ['ok' => false, 'error' => 'Listing the files costs money. Confirm the estimate first.'];
+        }
+        if (UcbIndex::listing() !== '') {
+            return ['ok' => false, 'error' => 'A file list is already being made.'];
+        }
+        if (UcbRclone::bin() === '') {
+            return ['ok' => false, 'error' => 'rclone is not installed.'];
+        }
+        $tmp = UcbConfig::tmpDir();
+        if (!is_dir($tmp)) {
+            mkdir($tmp, 0777, true);
+        }
+        $cmd = 'setsid ' . escapeshellarg(getenv('CB_PHP') ?: 'php') . ' '
+            . escapeshellarg(UcbConfig::pluginDir() . '/scripts/index.php') . ' ' . escapeshellarg($remote)
+            . ' >/dev/null 2>' . escapeshellarg("$tmp/index.log") . ' &';
+        exec($cmd);
+        usleep(300000);
+        return self::state();
+    }
+
+    /** Search the held file list of a remote. Asks nothing of the cloud. */
+    private static function search(array $post): array
+    {
+        [$remote] = self::restoreRemote($post);
+        $found = UcbIndex::search($remote, $post['q'] ?? '');
+        $info = UcbRclone::info(UcbConfig::settings())['remotes'][$remote] ?? null;
+        return ['ok' => true, 'remote' => $remote, 'versions' => is_array($info) && $info['encrypted'] && $info['base_type'] === 'google cloud storage'] + $found;
     }
 
     /** Structured fields arrive as a JSON string in one form field. */

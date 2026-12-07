@@ -287,6 +287,42 @@ wait_for_download() {
   [[ "$(reply '.error')" == *"Google Cloud Storage"* ]]
 }
 
+@test "search lists the whole remote once agreed, then finds files by name" {
+  backup --plan archive
+  api 'action=search&remote=enc&q=jpg'
+  [ "$(reply '.ok')" = "false" ]
+  api 'action=index_start&remote=enc'
+  [ "$(reply '.ok')" = "false" ]
+  [ ! -e "$CB_TMP_DIR/index.json" ]
+
+  run php "$PLUG/scripts/index.php" enc
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CB_TMP_DIR/index.pid")" = "0" ]
+  api 'action=state'
+  [ "$(reply '.index.remotes.enc.count')" = "2" ]
+  [ "$(reply '.index.remotes.enc.listed_at')" != "null" ]
+  [ "$(reply '.index.remotes.enc.source')" = "list" ]
+
+  api 'action=search&remote=enc&q=JPG'
+  [ "$(reply '[.matches[].path] | join(",")')" = "photos/2020/b.jpg,photos/a.jpg" ]
+  [ "$(reply '.matches[1].size')" = "12" ]
+  [[ "$(reply '.matches[1].modified')" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
+  api 'action=search&remote=enc&q=2020+b'
+  [ "$(reply '.total')" = "1" ]
+  # The excluded file was never uploaded, so it is not in the list.
+  api 'action=search&remote=enc&q=junk'
+  [ "$(reply '.total')" = "0" ]
+
+  # A remote with nothing uploaded lists as empty; a remote no plan uses is refused.
+  run php "$PLUG/scripts/index.php" encroll
+  [ "$status" -eq 0 ]
+  api 'action=state'
+  [ "$(reply '.index.remotes.encroll.count')" = "0" ]
+  run php "$PLUG/scripts/index.php" bucket
+  [ "$status" -eq 2 ]
+}
+
 @test "the encrypted name of a file is the name it has in the bucket" {
   backup --plan archive
   run php -r 'require $argv[1] . "/include/Rclone.php"; echo UcbRclone::encryptedPath(UcbConfig::settings(), "enc", "photos/2020/b.jpg"), "\n";' "$PLUG"

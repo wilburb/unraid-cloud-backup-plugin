@@ -17,6 +17,9 @@
         support="https://github.com/&github;/issues">
 
 <CHANGES>
+###Unreleased
+- Restore tab: a filter box for the folder being shown.
+- Restore tab: search a whole remote by file or folder name. The first search lists every file name on the remote, which costs a little; an estimate is shown and nothing is listed until you agree.
 ###2026.12.06b
 - New "Add a remote" form on the Remotes and Schedule tab: adds an encrypted remote for a Google Cloud Storage bucket without the terminal. It only adds; existing remotes are never changed. This form has passed the automated tests but has not yet been tried on a real server.
 - A use-at-your-own-risk notice on the Remotes and Schedule tab.

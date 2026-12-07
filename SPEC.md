@@ -371,6 +371,16 @@ Static help with copy-paste commands:
     restore folder is a setting, must be inside a share or disk, and must already exist.
   - Confirmed against real Google Cloud Storage on 2026-12-06: browsing, listing versions,
     restoring several versions as copies, and downloading them.
+  - Filter: a box above the folder narrows the rows already shown. Browser only, no cloud request.
+  - Search the whole remote (`include/Index.php`, `scripts/index.php`): names are encrypted in the
+    bucket, so `rclone lsf -R --files-only --fast-list --format stp` lists the remote once, in the
+    background, into `index-<remote>.tsv` in RAM (size, changed time in UTC, path). Listing starts
+    only after a confirmation that shows the estimated fee (`UcbEstimate::listCosts`: one list
+    request per 1,000 names). The file count comes from the last list, else the last footprint
+    measurement, else the last scan; with none of these only the price per million files is shown.
+    The server refuses to list without `agreed=1`. Searching reads the held list only: every word
+    must appear in the path, any letter case, at most 200 matches returned. The list is not
+    refreshed automatically. UNVERIFIED on a real server.
 - "Add a remote" form on `UCB.Run.page` (supersedes "this version does not create remotes"):
   - Adds a crypt remote over one Google Cloud Storage bucket, and the remote under it when a
     service account key is uploaded (saved as `keys/<name>-gcs.json` on the flash drive).

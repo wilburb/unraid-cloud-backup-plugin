@@ -34,12 +34,35 @@ $ucb_url = '/plugins/unraid-cloud-backup-plugin';
     <select id="ucb-rs-remote"></select>
     <span id="ucb-rs-crumbs"></span>
   </div>
-  <div class="ucb-bar"><span class="ucb-msg" id="ucb-rs-msg"></span></div>
-  <table id="ucb-rs-table" class="ucb-left" style="display:none">
+  <div class="ucb-bar">
+    <input type="text" id="ucb-rs-filter" placeholder="Filter this folder by name">
+    <span class="ucb-dim" id="ucb-rs-count"></span>
+    <span class="ucb-msg" id="ucb-rs-msg"></span>
+  </div>
+  <table id="ucb-rs-table" class="ucb-left ucb-rs-rows" style="display:none">
     <thead><tr><th>Name</th><th>Size</th><th>Changed</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
   <ul class="ucb-note" id="ucb-rs-notes"></ul>
+
+  <h3>Search the whole remote</h3>
+  <p class="ucb-note">
+    Finds files anywhere on the remote chosen above by part of their name or folder. File names are encrypted
+    in the cloud, so the plugin first has to fetch a list of every file name. That costs a little money; you
+    are shown an estimate and nothing is listed until you agree. The list is kept in memory until the server
+    restarts, and searching it is free. Files uploaded after the list was made are not found until it is refreshed.
+  </p>
+  <div class="ucb-bar">
+    <input type="text" id="ucb-rs-q" placeholder="Part of a file or folder name">
+    <input type="button" id="ucb-rs-search" value="Search">
+    <span class="ucb-dim" id="ucb-rs-list-status"></span>
+    <input type="button" id="ucb-rs-list" value="List files">
+  </div>
+  <div class="ucb-bar"><span class="ucb-msg" id="ucb-rs-search-msg"></span></div>
+  <table id="ucb-rs-found" class="ucb-left ucb-rs-rows" style="display:none">
+    <thead><tr><th>File</th><th>Size</th><th>Changed</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
 </div>
 
 <script>

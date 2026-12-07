@@ -47,7 +47,7 @@ Everything is configured in the Unraid web interface under *Settings → Cloud B
 | Shares and Plans | Defines backup plans and assigns one to each share. Only shares with a saved plan are ever uploaded. |
 | Remotes and Schedule | Chooses the rclone remote for each plan; dry run, run now, stop; optional schedules. |
 | History | Past runs, the files that were left alone or failed, and how much is stored in the cloud. |
-| Restore | Browses the cloud copy with real file names, lists older versions of a file, and downloads into a restore folder. |
+| Restore | Browses the cloud copy with real file names, filters a folder, searches the whole remote by name (after showing what the listing costs), lists older versions of a file, and downloads into a restore folder. |
 | Help | Restore commands that work without the plugin, and what to keep safe. |
 
 Uploads are encrypted (rclone crypt) and **add-only**: the plugin never syncs, moves, or deletes

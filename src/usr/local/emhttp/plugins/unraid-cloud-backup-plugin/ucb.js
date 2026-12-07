@@ -55,7 +55,7 @@ window.UCB = window.UCB || (function ($) {
     listeners.forEach(function (fn) { fn(s); });
     clearTimeout(timer);
     if ((s.scanning && s.scanning.running) || (s.run && s.run.running) || (s.footprint && s.footprint.running) ||
-        (s.download && s.download.running)) timer = setTimeout(refresh, 2000);
+        (s.download && s.download.running) || (s.index && s.index.running)) timer = setTimeout(refresh, 2000);
   }
 
   function refresh() {
@@ -797,6 +797,14 @@ window.UCB = window.UCB || (function ($) {
     const $remote = $('#ucb-rs-remote');
     const $table = $('#ucb-rs-table');
     const $notes = $('#ucb-rs-notes');
+    const $filter = $('#ucb-rs-filter');
+    const $count = $('#ucb-rs-count');
+    const $q = $('#ucb-rs-q');
+    const $found = $('#ucb-rs-found');
+    const $searchMsg = $('#ucb-rs-search-msg');
+    const $listStatus = $('#ucb-rs-list-status');
+    const $listBtn = $('#ucb-rs-list');
+    const $rows = $root.find('.ucb-rs-rows');
     let remote = null;
     let path = '';
     let entries = [];
@@ -804,8 +812,13 @@ window.UCB = window.UCB || (function ($) {
     let dirDirty = false;
     let remoteList = '';
     let sawDownload = false;
+    let wasListing = false;
+    let pendingSearch = false;
 
     function join(name) { return path ? path + '/' + name : name; }
+    function parent(p) { const i = p.lastIndexOf('/'); return i === -1 ? '' : p.slice(0, i); }
+    // The message line that belongs to the table a row is in.
+    function msgFor($el) { return $el.closest('table.ucb-rs-rows').is($found) ? $searchMsg : $msg; }
 
     function crumbs() {
       const $c = $('#ucb-rs-crumbs').empty();
@@ -817,14 +830,24 @@ window.UCB = window.UCB || (function ($) {
       });
     }
 
+    // One table row for a file or folder. LABEL is the HTML of the first cell.
+    function row(full, e, label, versions) {
+      return '<tr data-path="' + esc(full) + '" data-dir="' + (e.dir ? '1' : '0') + '" data-size="' + esc(e.size) + '"><td>' + label + '</td>' +
+        '<td>' + (e.dir ? '' : size(e.size) || '0') + '</td><td>' + (e.dir || !e.modified ? '' : esc(when(e.modified))) + '</td><td>' +
+        (!e.dir && versions ? '<input type="button" class="ucb-rs-versions" value="Versions"> ' : '') +
+        '<input type="button" class="ucb-rs-download" value="' + (e.dir ? 'Download folder' : 'Download') + '"></td></tr>';
+    }
+
     function render() {
+      const f = $filter.val().trim().toLowerCase();
       let rows = '';
-      entries.forEach(function (e, i) {
-        rows += '<tr data-i="' + i + '"><td>' + (e.dir ? '<a href="#" class="ucb-rs-open">' + esc(e.name) + '/</a>' : esc(e.name)) + '</td>' +
-          '<td>' + (e.dir ? '' : size(e.size) || '0') + '</td><td>' + (e.dir || !e.modified ? '' : esc(when(e.modified))) + '</td><td>' +
-          (!e.dir && canVersion ? '<input type="button" class="ucb-rs-versions" value="Versions"> ' : '') +
-          '<input type="button" class="ucb-rs-download" value="' + (e.dir ? 'Download folder' : 'Download') + '"></td></tr>';
+      let shown = 0;
+      entries.forEach(function (e) {
+        if (f && e.name.toLowerCase().indexOf(f) === -1) return;
+        shown++;
+        rows += row(join(e.name), e, e.dir ? '<a href="#" class="ucb-rs-open">' + esc(e.name) + '/</a>' : esc(e.name), canVersion);
       });
+      $count.text(f ? num(shown) + ' of ' + num(entries.length) + ' shown' : '');
       $table.toggle(entries.length > 0).find('tbody').html(rows);
     }
 
@@ -833,6 +856,7 @@ window.UCB = window.UCB || (function ($) {
       if (!remote) return;
       path = to;
       crumbs();
+      $filter.val('');
       message($msg, 'Listing…');
       $msg.removeClass('ucb-ok');
       $notes.empty();
@@ -843,35 +867,51 @@ window.UCB = window.UCB || (function ($) {
         render();
         message($msg, done || (entries.length ? '' : 'Nothing has been uploaded here.'));
         if (!done) $msg.removeClass('ucb-ok');
-        if (r.truncated) $notes.append($('<li>').text('This folder has more entries than can be shown. Use the terminal commands on the Help tab for the rest.'));
+        if (r.truncated) $notes.append($('<li>').text('This folder has more entries than can be shown, and the filter only looks at the ones shown. Use the search below, or the terminal commands on the Help tab, for the rest.'));
         if (!canVersion) $notes.append($('<li>').text('Older versions can only be listed for an encrypted remote on Google Cloud Storage that signs in with a service account key.'));
       });
     }
 
-    $('#ucb-rs-crumbs').on('click', 'a', function (ev) { ev.preventDefault(); open($(this).data('path')); });
-    $table.on('click', '.ucb-rs-open', function (ev) {
+    $filter.on('input', render);
+    $filter.add($q).on('keydown', function (ev) {
+      if (ev.key !== 'Enter') return;
       ev.preventDefault();
-      open(join(entries[Number($(this).closest('tr').data('i'))].name));
+      if (this === $q[0]) $('#ucb-rs-search').trigger('click');
     });
-    $remote.on('change', function () { remote = $remote.val(); open(''); });
 
-    $table.on('click', '.ucb-rs-download', function () {
-      const e = entries[Number($(this).closest('tr').data('i'))];
-      const target = join(e.name);
-      if (!state.settings.restore_dir) return message($msg, 'Set a restore folder first.', true);
+    $('#ucb-rs-crumbs').on('click', 'a', function (ev) { ev.preventDefault(); open($(this).data('path')); });
+    $rows.on('click', '.ucb-rs-open', function (ev) {
+      ev.preventDefault();
+      open($(this).attr('data-goto') !== undefined ? $(this).attr('data-goto') : $(this).closest('tr').attr('data-path'));
+    });
+    $remote.on('change', function () {
+      remote = $remote.val();
+      pendingSearch = false;
+      $found.hide().find('tbody').empty();
+      message($searchMsg, '');
+      open('');
+      listStatus(state);
+    });
+
+    $rows.on('click', '.ucb-rs-download', function () {
+      const $tr = $(this).closest('tr');
+      const $m = msgFor($tr);
+      const target = $tr.attr('data-path');
+      const isDir = $tr.attr('data-dir') === '1';
+      if (!state.settings.restore_dir) return message($m, 'Set a restore folder first.', true);
       if (!window.confirm('Download "' + target + '" into ' + state.settings.restore_dir + '/' + remote + '?\n\n' +
-        'The provider charges retrieval and download fees for what is downloaded' + (e.dir ? '' : ' (' + (size(e.size) || '0') + ')') + '.')) return;
-      api('download_start', { remote: remote, path: target, dir: e.dir ? '1' : '0' }).then(function (r) {
-        if (!r.ok) return message($msg, r.error, true);
+        'The provider charges retrieval and download fees for what is downloaded' + (isDir ? '' : ' (' + (size($tr.attr('data-size')) || '0') + ')') + '.')) return;
+      api('download_start', { remote: remote, path: target, dir: isDir ? '1' : '0' }).then(function (r) {
+        if (!r.ok) return message($m, r.error, true);
         setState(r);
       });
     });
 
-    $table.on('click', '.ucb-rs-versions', function () {
+    $rows.on('click', '.ucb-rs-versions', function () {
       const $row = $(this).closest('tr');
       const $next = $row.next('.ucb-run-detail');
       if ($next.length) return $next.remove();
-      const target = join(entries[Number($row.data('i'))].name);
+      const target = $row.attr('data-path');
       const $cell = $('<td colspan="4">').text('Asking the bucket…');
       $row.after($('<tr class="ucb-run-detail">').append($cell));
       api('versions', { remote: remote, path: target }).then(function (r) {
@@ -890,20 +930,102 @@ window.UCB = window.UCB || (function ($) {
       });
     });
 
-    $table.on('click', '.ucb-rs-restore', function () {
+    $rows.on('click', '.ucb-rs-restore', function () {
       const $cell = $(this).closest('td[colspan]');
+      const $m = msgFor($cell.closest('tr'));
       const v = $cell.data('versions')[Number($(this).data('v'))];
       const target = $cell.data('path');
       let text = 'This copies the version uploaded ' + when(v.uploaded) + ' to a new file in the cloud:\n\n' + v.restored_as + '\n\n' +
         'Nothing is replaced. One-time fee about ' + money(v.fee) + '; the copy adds ' + money(v.monthly) + ' a month';
       if (v.min_days) text += ' and is billed for at least ' + v.min_days + ' days';
       if (!window.confirm(text + '.\n\nRestore this version?')) return;
-      message($msg, 'Restoring…');
-      $msg.removeClass('ucb-ok');
+      message($m, 'Restoring…');
+      $m.removeClass('ucb-ok');
       api('restore_version', { remote: remote, path: target, generation: v.generation }).then(function (r) {
-        if (!r.ok) return message($msg, r.error, true);
-        open(path, 'Restored as "' + r.restored + '". Use Download to bring it to the server.');
+        if (!r.ok) return message($m, r.error, true);
+        if ($m === $searchMsg) message($m, 'Restored as "' + r.restored + '". It is shown in its folder above.');
+        // The folder that holds the file is opened, where the copy can be downloaded.
+        open(parent(target), 'Restored as "' + r.restored + '". Use Download to bring it to the server.');
       });
+    });
+
+    // ---- search the whole remote ----
+
+    function listStatus(s) {
+      const ix = s && remote ? s.index.remotes[remote] : null;
+      const listingThis = !!ix && s.index.running && s.index.listing === remote;
+      $q.add('#ucb-rs-search').add($listBtn).toggle(!!ix);
+      if (!ix) return $listStatus.text('');
+      $listBtn.prop('disabled', s.index.running).val(ix.listed_at ? 'Refresh the list' : 'List files');
+      let text = ix.listed_at ? 'File list from ' + when(ix.listed_at) + ': ' + num(ix.count) + ' files.' : 'No file list yet.';
+      if (listingThis) text = 'Listing the files on ' + remote + '… This can take several minutes on a large remote.';
+      else if (ix.error) text += ' The last listing failed: ' + ix.error;
+      $listStatus.text(text).toggleClass('ucb-error', !listingThis && !!ix.error);
+    }
+
+    // Ask before listing: show what it will cost, and start only on a yes.
+    function askList() {
+      const ix = state.index.remotes[remote];
+      let cost;
+      if (ix.objects === null) {
+        cost = 'How many files are on this remote is not known yet, so the cost cannot be estimated. ' +
+          'At this storage class it is about ' + money(ix.per_million) + ' for every million files.';
+      } else {
+        const basis = { list: 'counted when the list was last made', measured: 'counted by the last "Measure now" on the History tab',
+          scan: 'estimated from the last scan of your shares' }[ix.source];
+        cost = 'Estimated cost: ' + (ix.fee < 0.005 ? 'less than one cent' : 'about ' + money(ix.fee)) + ' (' + num(ix.requests) +
+          ' list ' + (ix.requests === 1 ? 'request' : 'requests') + ' for about ' + num(ix.objects) + ' files, ' + basis + ').';
+      }
+      if (!window.confirm('Searching needs a list of every file name on "' + remote + '". Fetching that list from the cloud costs money.\n\n' +
+        cost + '\n\nThis is an estimate, not a quote: the provider bills by the number of list requests. ' +
+        'No file contents are read and nothing in the cloud is changed. The list is kept in memory until the server restarts.\n\n' +
+        'List the files now?')) return false;
+      message($searchMsg, '');
+      api('index_start', { remote: remote, agreed: '1' }).then(function (r) {
+        if (!r.ok) { pendingSearch = false; return message($searchMsg, r.error, true); }
+        setState(r);
+        // A small remote can be listed before this reply arrives.
+        if (!r.index.running && pendingSearch) {
+          pendingSearch = false;
+          if (r.index.remotes[remote] && r.index.remotes[remote].listed_at) search();
+        }
+      });
+      return true;
+    }
+
+    function search() {
+      const q = $q.val().trim();
+      message($searchMsg, 'Searching…');
+      $searchMsg.removeClass('ucb-ok');
+      api('search', { remote: remote, q: q }).then(function (r) {
+        if (!r.ok) { $found.hide(); return message($searchMsg, r.error, true); }
+        let rows = '';
+        r.matches.forEach(function (m) {
+          const dir = parent(m.path);
+          const name = dir ? m.path.slice(dir.length + 1) : m.path;
+          rows += row(m.path, { dir: false, size: m.size, modified: m.modified },
+            '<a href="#" class="ucb-rs-open" data-goto="' + esc(dir) + '" title="Open this folder above">' + esc(dir ? dir + '/' : remote + ':') + '</a> ' + esc(name), r.versions);
+        });
+        $found.toggle(r.matches.length > 0).find('tbody').html(rows);
+        message($searchMsg, !r.total ? 'No file name among ' + num(r.searched) + ' contains that.' :
+          r.total > r.matches.length ? 'Showing the first ' + num(r.matches.length) + ' of ' + num(r.total) + ' matches. Add another word to narrow it down.' :
+            num(r.total) + (r.total === 1 ? ' match.' : ' matches.'));
+        $searchMsg.removeClass('ucb-ok');
+      });
+    }
+
+    $('#ucb-rs-search').on('click', function () {
+      if (!state || !remote || !state.index.remotes[remote]) return;
+      if ($q.val().trim().length < 2) return message($searchMsg, 'Type at least two characters of the name to search for.', true);
+      if (state.index.running) {
+        pendingSearch = state.index.listing === remote;
+        return message($searchMsg, pendingSearch ? 'The search will run when the file list is ready.' : 'Another remote is being listed. Try again when it has finished.', !pendingSearch);
+      }
+      if (state.index.remotes[remote].listed_at) return search();
+      pendingSearch = askList();
+    });
+    $listBtn.on('click', function () {
+      if (state && remote && state.index.remotes[remote] && !state.index.running) askList();
     });
 
     $dir.on('input', function () { dirDirty = true; });
@@ -926,15 +1048,27 @@ window.UCB = window.UCB || (function ($) {
         remoteList = key;
         const names = Object.keys(map);
         if (!names.length) {
+          remote = null;
           $remote.hide();
+          $filter.hide();
           message($msg, 'No plan has a remote yet, so there is nothing to browse.');
           $msg.removeClass('ucb-ok');
         } else {
           if (names.indexOf(remote) === -1) remote = names[0];
           $remote.show().html(options(map, remote));
+          $filter.show();
           open('');
         }
       }
+
+      listStatus(s);
+      const listingThis = s.index.running && s.index.listing === remote;
+      if (wasListing && !listingThis && pendingSearch) {
+        pendingSearch = false;
+        if (remote && s.index.remotes[remote] && s.index.remotes[remote].listed_at && $q.val().trim().length >= 2) search();
+        else message($searchMsg, '');
+      }
+      wasListing = listingThis;
 
       const d = s.download;
       if (d.active && (d.running || sawDownload)) {

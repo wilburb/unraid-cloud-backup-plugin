@@ -171,6 +171,21 @@ final class UcbEstimate
         ];
     }
 
+    /** How many object names the provider returns per list request. */
+    public const LIST_PAGE = 1000;
+
+    /**
+     * Cost of listing the names of $objects stored objects (a whole remote,
+     * for search): one list request per LIST_PAGE names, at least one.
+     *
+     * @return array{requests: int, fee: float}
+     */
+    public static function listCosts(int|float $objects, array $rate): array
+    {
+        $requests = max(1, (int)ceil(max(0, $objects) / self::LIST_PAGE));
+        return ['requests' => $requests, 'fee' => $requests / 1000 * (float)$rate['class_a_per_1k']];
+    }
+
     /**
      * Cost of what one run uploaded (or would upload): the storage it adds per
      * month and the one-time fee for the upload operations.
