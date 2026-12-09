@@ -234,7 +234,7 @@ for job in "${jobs[@]}"; do
 
   if ! src="$(cb_share_path "$share")" || [[ ! -d "$src" ]]; then
     rc=3
-    note="The share folder was not found."
+    note="The share folder was not found. If the share was removed, press Save shares on the Shares and Plans tab to stop backing it up."
     log="-"
   elif [[ "$mode" == "packed" ]]; then
     if ((DRY)); then

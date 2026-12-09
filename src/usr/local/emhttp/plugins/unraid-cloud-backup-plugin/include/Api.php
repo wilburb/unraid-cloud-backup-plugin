@@ -71,6 +71,13 @@ final class UcbApi
         $plans = UcbConfig::plans($pricing);
         $assignments = UcbConfig::assignments();
         $scan = UcbConfig::readJson(UcbConfig::tmpDir() . '/scan-latest.json');
+        $started = self::arrayStarted();
+        // A share removed since the scan is no longer listed. With the array stopped
+        // no share folder can be seen, so the list is left as it was.
+        if ($started && is_array($scan) && is_array($scan['shares'] ?? null)) {
+            $scan['shares'] = array_values(array_filter($scan['shares'],
+                fn($share) => !UcbConfig::shareGone((string)($share['name'] ?? ''))));
+        }
         $estimate = null;
         if (is_array($scan) && isset($scan['shares'])) {
             $estimate = UcbEstimate::estimate($scan, $assignments, $plans, $pricing);
@@ -84,7 +91,7 @@ final class UcbApi
         $planShares = array_fill_keys(array_keys($plans), 0);
         foreach ($assignments as $name => $entry) {
             $excludes[$name] = $entry['excludes'];
-            if (isset($planShares[$entry['plan']])) {
+            if (isset($planShares[$entry['plan']]) && !($started && UcbConfig::shareGone((string)$name))) {
                 $planShares[$entry['plan']]++;
             }
         }
@@ -107,7 +114,7 @@ final class UcbApi
             'classes' => $classes,
             'excludes' => (object)$excludes,
             'settings' => $settings,
-            'array_started' => self::arrayStarted(),
+            'array_started' => $started,
             'rclone' => $rclone,
             'plan_notes' => (object)UcbRclone::planProblems($plans, $rclone),
             'plan_shares' => (object)$planShares,
@@ -178,9 +185,14 @@ final class UcbApi
     {
         $in = self::jsonField($post, 'shares');
         $plans = UcbConfig::plans(UcbConfig::pricing());
-        // Shares that are not in the current scan keep what was saved for them.
+        // Shares that are not in the current scan keep what was saved for them,
+        // unless the share itself has been removed.
+        $started = self::arrayStarted();
         $kept = [];
         foreach (UcbConfig::assignments() as $name => $entry) {
+            if ($started && UcbConfig::shareGone((string)$name)) {
+                continue;
+            }
             if (!isset($plans[$entry['plan']])) {
                 $entry['plan'] = '';
             }

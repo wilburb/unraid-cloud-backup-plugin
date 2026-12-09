@@ -146,4 +146,23 @@ UcbApi::handle(['action' => 'save_plans', 'plans' => json_encode($plans)]);
 $r = UcbApi::handle(['action' => 'footprint_start']);
 check('measuring is refused when no plan has a remote', $r['ok'] === false && str_contains($r['error'], 'nothing to measure'));
 
+// --- a share that was removed after the scan ---------------------------------
+$names = fn(array $r) => array_column($r['estimate']['rows'], 'name');
+$r = UcbApi::handle(['action' => 'state']);
+check('without a share folder to look in, the scan is shown as it is', count($names($r)) === 2);
+$root = $dirs['tmp'] . '/user';
+mkdir("$root/photos", 0777, true);
+putenv("CB_USER_ROOT=$root");
+$r = UcbApi::handle(['action' => 'state']);
+check('a removed share is no longer listed', $names($r) === ['photos']);
+check('a removed share is not counted for its plan', array_sum((array)$r['plan_shares']) === 0);
+file_put_contents($dirs['var'], "mdState=\"STOPPED\"\nfsState=\"Stopped\"\n");
+check('with the array stopped every share stays listed', count($names(UcbApi::handle(['action' => 'state']))) === 2);
+UcbApi::handle(['action' => 'save_shares', 'shares' => json_encode(['photos' => ['plan' => '', 'excludes' => '']])]);
+check('saving with the array stopped keeps the removed share', isset(UcbConfig::assignments()['ha-backups']));
+file_put_contents($dirs['var'], "mdState=\"STARTED\"\nfsState=\"Started\"\n");
+UcbApi::handle(['action' => 'save_shares', 'shares' => json_encode(['photos' => ['plan' => '', 'excludes' => '']])]);
+check('saving the shares forgets the removed one', array_keys(UcbConfig::assignments()) === ['photos']);
+putenv('CB_USER_ROOT');
+
 finish();

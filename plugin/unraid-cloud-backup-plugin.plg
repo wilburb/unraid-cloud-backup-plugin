@@ -17,6 +17,8 @@
         support="https://github.com/&github;/issues">
 
 <CHANGES>
+###Unreleased
+- A share that has been removed from the server no longer shows on the Estimate and Shares and Plans tabs. Its saved plan is forgotten the next time the shares are saved. Nothing in the cloud is touched.
 ###2026.12.09
 - Shares and Plans tab: a "Skip in every share" list of patterns left out of every upload, so they need not be repeated for each share. It starts with ._*, .DS_Store, Thumbs.db and desktop.ini; edit or empty it to change that. Files already uploaded stay in the cloud.
 - Restore tab: a filter box for the folder being shown.

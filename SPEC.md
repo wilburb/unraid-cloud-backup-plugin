@@ -328,6 +328,10 @@ Where this differs from the text above, this is what the code does:
   share failed), or `interrupted`. Dry runs write no history line and send no notification.
 - Global settings (rclone config path, bandwidth limit, transfers, checkers, schedules on/off) live
   in `settings.json`, not a `.cfg` file.
+- A share whose folder is gone (removed since the scan) is left out of the Estimate and Shares
+  tables and of the per-plan share counts, while the array is started. With the array stopped the
+  scan is shown as it is. Its entry stays in `shares.json` until the next "Save shares", which drops
+  it; until then a run reports "share folder was not found" for it rather than skipping it silently.
 - `settings.json` also holds `global_excludes`: patterns skipped in every share, edited on the Shares
   and Plans tab ("Skip in every share"). At run time they are put in front of each share's own
   patterns in that share's exclude file, so copy, rolling, and packed plans all honour them. The

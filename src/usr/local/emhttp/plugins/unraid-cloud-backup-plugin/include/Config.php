@@ -48,6 +48,22 @@ final class UcbConfig
         return getenv('CB_TMP_DIR') ?: '/tmp/' . self::PLUGIN;
     }
 
+    /** The folder that holds the shares, as in scripts/lib.sh. */
+    public static function userRoot(): string
+    {
+        return rtrim(getenv('CB_USER_ROOT') ?: '/mnt/user', '/');
+    }
+
+    /**
+     * True when the share's folder is gone. Only meaningful while the array is
+     * started; with the array stopped every share looks gone.
+     */
+    public static function shareGone(string $name): bool
+    {
+        $root = self::userRoot();
+        return is_dir($root) && !is_dir("$root/$name");
+    }
+
     // --- pricing ---------------------------------------------------------
 
     /**
