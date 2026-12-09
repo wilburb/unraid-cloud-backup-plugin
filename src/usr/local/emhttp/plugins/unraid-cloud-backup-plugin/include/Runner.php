@@ -19,10 +19,12 @@ final class UcbRunner
      * so quick wins land early. Shares showing only a suggested plan are never included.
      *
      * @param string[]|null $planIds null = every plan that has a remote
+     * @param string $globalExcludes patterns skipped in every share, added to each share's own
      * @return array<int, array{plan:string, mode:string, remote:string, immutable:bool, max_age_days:int, share:string, excludes:string}>
      * @throws InvalidArgumentException with a message fit to show the user
      */
-    public static function jobs(array $plans, array $assignments, ?array $scan, ?array $planIds, ?string $onlyShare = null): array
+    public static function jobs(array $plans, array $assignments, ?array $scan, ?array $planIds, ?string $onlyShare = null,
+        string $globalExcludes = ''): array
     {
         if ($planIds === null) {
             $planIds = [];
@@ -66,7 +68,7 @@ final class UcbRunner
                 'immutable' => $plan['mode'] === 'copy' && $plan['immutable'],
                 'max_age_days' => $plan['mode'] === 'rolling' ? $plan['max_age_days'] : 0,
                 'share' => (string)$name,
-                'excludes' => $entry['excludes'],
+                'excludes' => UcbConfig::mergeExcludes($globalExcludes, $entry['excludes']),
             ];
         }
         usort($jobs, function (array $a, array $b) use ($sizes): int {

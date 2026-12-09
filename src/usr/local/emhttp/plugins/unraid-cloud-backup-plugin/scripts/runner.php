@@ -54,7 +54,7 @@ try {
         $dir = $opts['dir'] ?? fail('jobs needs --dir');
         $scan = UcbConfig::readJson(UcbConfig::tmpDir() . '/scan-latest.json');
         $jobs = UcbRunner::jobs($plans, UcbConfig::assignments(), is_array($scan) ? $scan : null,
-            $opts['plan'] === [] ? null : $opts['plan'], $opts['share'] ?? null);
+            $opts['plan'] === [] ? null : $opts['plan'], $opts['share'] ?? null, UcbConfig::settings()['global_excludes']);
         foreach ($jobs as $n => $job) {
             $excludes = '-';
             if ($job['excludes'] !== '') {

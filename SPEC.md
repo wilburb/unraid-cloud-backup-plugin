@@ -328,6 +328,11 @@ Where this differs from the text above, this is what the code does:
   share failed), or `interrupted`. Dry runs write no history line and send no notification.
 - Global settings (rclone config path, bandwidth limit, transfers, checkers, schedules on/off) live
   in `settings.json`, not a `.cfg` file.
+- `settings.json` also holds `global_excludes`: patterns skipped in every share, edited on the Shares
+  and Plans tab ("Skip in every share"). At run time they are put in front of each share's own
+  patterns in that share's exclude file, so copy, rolling, and packed plans all honour them. The
+  default list is `._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini`; an emptied list stays empty.
+  Matching is case-sensitive. The scan and the estimate do not apply any exclude patterns.
 
 ### 4.5 History tab
 

@@ -112,6 +112,17 @@ check('scan excludes are cleaned and de-duplicated', $s['scan_excludes'] === 'sy
 check('settings are read back', UcbConfig::settings()['scan_excludes'] === 'system isos');
 check('an empty exclude list is allowed', UcbConfig::saveSettings(['scan_excludes' => ''])['scan_excludes'] === '');
 
+check('desktop clutter is skipped in every share by default', UcbConfig::settings()['global_excludes'] === "._*\n.DS_Store\nThumbs.db\ndesktop.ini");
+$s = UcbConfig::saveSettings(['global_excludes' => "*.bak\r\n\n# note\n  .DS_Store  \n"]);
+check('patterns for every share are cleaned', $s['global_excludes'] === "*.bak\n.DS_Store");
+check('patterns for every share are read back', UcbConfig::settings()['global_excludes'] === "*.bak\n.DS_Store");
+check('saving them keeps the other settings', $s['scan_excludes'] === '' && $s['transfers'] === 8);
+check('the list for every share can be emptied', UcbConfig::saveSettings(['global_excludes' => ''])['global_excludes'] === ''
+    && UcbConfig::settings()['global_excludes'] === '');
+check('merged patterns: every share first, no repeats, no blank lines',
+    UcbConfig::mergeExcludes("._*\n*.tmp", "*.tmp\ncache/**") === "._*\n*.tmp\ncache/**"
+    && UcbConfig::mergeExcludes('', '') === '' && UcbConfig::mergeExcludes('', '*.tmp') === '*.tmp');
+
 $base = UcbConfig::SETTING_DEFAULTS;
 check('no restore folder by default', $base['restore_dir'] === '');
 check('a restore folder inside a share is accepted, without its trailing slash',

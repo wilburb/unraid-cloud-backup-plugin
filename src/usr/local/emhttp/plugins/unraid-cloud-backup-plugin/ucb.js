@@ -258,6 +258,26 @@ window.UCB = window.UCB || (function ($) {
       });
     });
 
+    // -- patterns skipped in every share --
+
+    const $global = $('#ucb-global-excludes');
+    const $globalMsg = $('#ucb-global-msg');
+    let globalDirty = false;
+
+    $global.on('input', function () {
+      globalDirty = true;
+      message($globalMsg, 'Unsaved changes.');
+      $globalMsg.removeClass('ucb-ok');
+    });
+    $('#ucb-global-save').on('click', function () {
+      api('save_settings', { settings: JSON.stringify({ global_excludes: $global.val() }) }).then(function (r) {
+        if (!r.ok) return message($globalMsg, r.error, true);
+        globalDirty = false;
+        setState(r);
+        message($globalMsg, 'Saved.');
+      });
+    });
+
     // -- plans --
 
     function syncPlanRow($tr) {
@@ -352,6 +372,7 @@ window.UCB = window.UCB || (function ($) {
       // Background refreshes must not wipe edits in progress.
       if (!plansDirty) renderPlans(s);
       if (!sharesDirty) renderShares(s);
+      if (!globalDirty && !$global.is(':focus')) $global.val(s.settings.global_excludes);
     });
   }
 

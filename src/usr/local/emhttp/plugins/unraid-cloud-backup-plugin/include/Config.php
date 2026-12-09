@@ -17,8 +17,12 @@ final class UcbConfig
     /** Preset schedules run at 02:00: every day, on Sundays, or on the 1st. */
     public const PRESET_CRON = ['daily' => '0 2 * * *', 'weekly' => '0 2 * * 0', 'monthly' => '0 2 1 * *'];
 
+    /** Skipped in every share unless the user changes the list: desktop clutter from macOS and Windows. */
+    public const DEFAULT_GLOBAL_EXCLUDES = "._*\n.DS_Store\nThumbs.db\ndesktop.ini";
+
     public const SETTING_DEFAULTS = [
         'scan_excludes' => self::DEFAULT_SCAN_EXCLUDES,
+        'global_excludes' => self::DEFAULT_GLOBAL_EXCLUDES,
         'rclone_config' => '',
         'bwlimit' => '',
         'transfers' => 8,
@@ -236,6 +240,18 @@ final class UcbConfig
         return implode("\n", array_slice($lines, 0, 100));
     }
 
+    /** The patterns for one share: the list for every share, then the share's own, without repeats. */
+    public static function mergeExcludes(string $global, string $share): string
+    {
+        $lines = [];
+        foreach (explode("\n", $global . "\n" . $share) as $line) {
+            if ($line !== '') {
+                $lines[$line] = true;
+            }
+        }
+        return implode("\n", array_keys($lines));
+    }
+
     /**
      * @param array $in    share name => ['plan' => id or '', 'excludes' => text]
      * @param array $plans valid plans
@@ -322,6 +338,9 @@ final class UcbConfig
     public static function normalizeRunSettings(array $in, array $base): array
     {
         $out = $base;
+        if (array_key_exists('global_excludes', $in)) {
+            $out['global_excludes'] = self::cleanExcludes($in['global_excludes']);
+        }
         if (array_key_exists('rclone_config', $in)) {
             $path = trim((string)$in['rclone_config']);
             if ($path !== '' && (!str_starts_with($path, '/') || strlen($path) > 400 || preg_match('/[\x00-\x1f]/', $path))) {

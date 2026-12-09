@@ -23,6 +23,10 @@ setup() {
   printf 'first photo\n' >"$CB_USER_ROOT/photos/a.jpg"
   printf 'second photo\n' >"$CB_USER_ROOT/photos/2020/b.jpg"
   printf 'scratch\n' >"$CB_USER_ROOT/photos/junk.tmp"
+  # Desktop clutter, skipped in every share by the default settings.
+  printf 'clutter\n' >"$CB_USER_ROOT/photos/.DS_Store"
+  printf 'clutter\n' >"$CB_USER_ROOT/photos/2020/._b.jpg"
+  printf 'clutter\n' >"$CB_USER_ROOT/photos/2020/desktop.ini"
   printf 'new backup\n' >"$CB_USER_ROOT/backups/new.tar"
   printf 'old backup\n' >"$CB_USER_ROOT/backups/old.tar"
   touch -d '60 days ago' "$CB_USER_ROOT/backups/old.tar"

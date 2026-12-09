@@ -18,6 +18,7 @@
 
 <CHANGES>
 ###Unreleased
+- Shares and Plans tab: a "Skip in every share" list of patterns left out of every upload, so they need not be repeated for each share. It starts with ._*, .DS_Store, Thumbs.db and desktop.ini; edit or empty it to change that. Files already uploaded stay in the cloud.
 - Restore tab: a filter box for the folder being shown.
 - Restore tab: search a whole remote by file or folder name. The first search lists every file name on the remote, which costs a little; an estimate is shown and nothing is listed until you agree.
 ###2026.12.06b

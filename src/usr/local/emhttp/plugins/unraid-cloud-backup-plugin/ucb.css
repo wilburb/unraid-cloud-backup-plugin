@@ -23,6 +23,7 @@
 .ucb td select { width: auto; padding-right: 24px; }
 .ucb td input[type=button] { margin: 0; }
 .ucb textarea { width: 16em; height: auto; min-height: 0; padding: 4px 8px; line-height: 1.4; resize: vertical; font-family: monospace; }
+.ucb #ucb-global-excludes { width: 24em; display: block; }
 .ucb input.ucb-id { width: 9em; font-family: monospace; }
 .ucb input.ucb-days { width: 5em; }
 .ucb input.ucb-cron { width: 8em; margin-left: 6px; font-family: monospace; }

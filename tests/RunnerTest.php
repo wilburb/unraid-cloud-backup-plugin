@@ -33,6 +33,9 @@ check('all plans with a remote, smallest share first', array_column($jobs, 'shar
 check('copy job carries immutable', $jobs[0]['immutable'] === true && $jobs[0]['max_age_days'] === 0);
 check('rolling job carries the upload window', $jobs[1]['max_age_days'] === 8 && $jobs[1]['immutable'] === false);
 check('job carries remote and excludes', $jobs[0]['remote'] === 'enc' && $jobs[0]['excludes'] === "*.tmp\ncache/**");
+$withGlobal = UcbRunner::jobs($plans, $assign, $scan, null, null, "._*\n*.tmp");
+check('patterns for every share come first, without repeats', $withGlobal[0]['excludes'] === "._*\n*.tmp\ncache/**");
+check('patterns for every share reach a share with none of its own', $withGlobal[1]['excludes'] === "._*\n*.tmp");
 check('one plan only', array_column(UcbRunner::jobs($plans, $assign, $scan, ['rolling']), 'share') === ['backups']);
 check('one share only', array_column(UcbRunner::jobs($plans, $assign, $scan, null, 'big'), 'share') === ['big']);
 check('without a scan, shares run in name order', array_column(UcbRunner::jobs($plans, $assign, null, ['archive']), 'share') === ['big', 'small']);

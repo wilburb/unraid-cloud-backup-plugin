@@ -37,6 +37,18 @@ $ucb_url = '/plugins/unraid-cloud-backup-plugin';
     </div>
   </div>
 
+  <h3>Skip in every share</h3>
+  <p class="ucb-note">
+    Files and folders matching these patterns are left out of every upload, in addition to each share's own
+    list above. One pattern per line, for example <code>*.tmp</code> or <code>cache/**</code>. Upper and lower
+    case must match. Files already in the cloud stay there.
+  </p>
+  <textarea id="ucb-global-excludes" rows="5" spellcheck="false" placeholder="one pattern per line"></textarea>
+  <div class="ucb-bar">
+    <input type="button" id="ucb-global-save" value="Save list">
+    <span class="ucb-msg" id="ucb-global-msg"></span>
+  </div>
+
   <h3>Backup plans</h3>
   <p class="ucb-note">
     A plan says which storage class a share goes to, how it is uploaded, and how often.
