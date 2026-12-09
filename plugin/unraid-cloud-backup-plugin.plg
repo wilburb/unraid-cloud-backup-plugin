@@ -2,8 +2,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "unraid-cloud-backup-plugin">
 <!ENTITY author    "wilburb">
-<!ENTITY version   "2026.12.09">
-<!ENTITY sha256    "4b964056d2cff84e4da497337b1f7a2562ead884056cad12c14d6b5cfb7e37b4">
+<!ENTITY version   "2026.12.09a">
+<!ENTITY sha256    "c29e12e4b53ae192774ea1cb0c8cef2c27d5c1d5919a152ba6aafbee8f4e5a30">
 <!ENTITY github    "wilburb/unraid-cloud-backup-plugin">
 <!ENTITY launch    "Settings/UCB">
 <!ENTITY package   "&name;-&version;-noarch-1.txz">
