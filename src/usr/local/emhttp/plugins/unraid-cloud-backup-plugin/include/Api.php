@@ -10,6 +10,7 @@ require_once __DIR__ . '/Runner.php';
 require_once __DIR__ . '/Footprint.php';
 require_once __DIR__ . '/Gcs.php';
 require_once __DIR__ . '/Index.php';
+require_once __DIR__ . '/Orphans.php';
 
 final class UcbApi
 {
@@ -55,6 +56,10 @@ final class UcbApi
                     return self::indexStart($post);
                 case 'search':
                     return self::search($post);
+                case 'orphans_start':
+                    return self::orphansStart($post);
+                case 'orphans':
+                    return self::orphans($post);
             }
             return ['ok' => false, 'error' => 'Unknown action.'];
         } catch (InvalidArgumentException $e) {
@@ -100,6 +105,8 @@ final class UcbApi
         $footprint = UcbFootprint::read($plans, $pricing);
         $index = UcbIndex::read($plans, $pricing, $footprint, $estimate);
         $index['remotes'] = (object)$index['remotes'];
+        $orphans = UcbOrphans::read($plans, $pricing);
+        $orphans['remotes'] = (object)$orphans['remotes'];
 
         return [
             'ok' => true,
@@ -123,6 +130,7 @@ final class UcbApi
             'last_run' => UcbConfig::readJson(UcbConfig::tmpDir() . '/run-latest.json'),
             'footprint' => $footprint,
             'index' => $index,
+            'orphans' => $orphans,
             'download' => self::downloadStatus(),
         ];
     }
@@ -509,6 +517,43 @@ final class UcbApi
         $found = UcbIndex::search($remote, $post['q'] ?? '');
         $info = UcbRclone::info(UcbConfig::settings())['remotes'][$remote] ?? null;
         return ['ok' => true, 'remote' => $remote, 'versions' => is_array($info) && $info['encrypted'] && $info['base_type'] === 'google cloud storage'] + $found;
+    }
+
+    // ---- in the cloud but no longer on the server ---------------------------------
+
+    /**
+     * Compare the held file list of a remote with the shares, in the background.
+     * Reads the shares only; nothing is asked of the cloud.
+     */
+    private static function orphansStart(array $post): array
+    {
+        [$remote] = self::restoreRemote($post);
+        if (!self::arrayStarted()) {
+            return ['ok' => false, 'error' => 'The array is not started, so the shares cannot be read.'];
+        }
+        if (UcbOrphans::comparing() !== '') {
+            return ['ok' => false, 'error' => 'A comparison is already running.'];
+        }
+        if (UcbIndex::listing() === $remote) {
+            return ['ok' => false, 'error' => 'The file list for this remote is being made. Try again when it has finished.'];
+        }
+        if (UcbIndex::listedEpoch($remote) === 0) {
+            return ['ok' => false, 'error' => 'There is no file list for this remote yet. List its files first.'];
+        }
+        $tmp = UcbConfig::tmpDir();
+        $cmd = 'setsid ' . escapeshellarg(getenv('CB_PHP') ?: 'php') . ' '
+            . escapeshellarg(UcbConfig::pluginDir() . '/scripts/orphans.php') . ' ' . escapeshellarg($remote)
+            . ' >/dev/null 2>' . escapeshellarg("$tmp/orphans.log") . ' &';
+        exec($cmd);
+        usleep(300000);
+        return self::state();
+    }
+
+    /** Files from the last comparison. Reads the held result only. */
+    private static function orphans(array $post): array
+    {
+        [$remote] = self::restoreRemote($post);
+        return ['ok' => true, 'remote' => $remote] + UcbOrphans::rows($remote, $post['q'] ?? '');
     }
 
     /** Structured fields arrive as a JSON string in one form field. */

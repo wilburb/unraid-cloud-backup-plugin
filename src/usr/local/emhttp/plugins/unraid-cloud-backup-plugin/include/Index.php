@@ -165,9 +165,33 @@ final class UcbIndex
     public static function search(string $remote, mixed $query, int $max = self::MAX_RESULTS): array
     {
         $words = self::words($query);
-        $h = @fopen(self::listFile($remote), 'r');
-        if (!$h) {
+        $found = self::scan(self::listFile($remote), $words, $max);
+        if ($found === null) {
             throw new InvalidArgumentException('There is no file list for this remote yet. List its files first.');
+        }
+        return $found;
+    }
+
+    /** When the held list of a remote was made, or 0 when there is none. */
+    public static function listedEpoch(string $remote): int
+    {
+        $saved = UcbConfig::readJson(self::metaFile());
+        $m = is_array($saved) && is_array($saved[$remote] ?? null) ? $saved[$remote] : null;
+        return $m !== null && ($m['error'] ?? '') === '' && is_file(self::listFile($remote)) ? (int)($m['listed_epoch'] ?? 0) : 0;
+    }
+
+    /**
+     * The lines of a list file ("size TAB changed TAB path") whose path contains
+     * every word. No words: every line. Null when the file cannot be read.
+     *
+     * @param string[] $words lower case
+     * @return array{matches: array<int, array{path:string, size:float, modified:string}>, total:int, searched:int}|null
+     */
+    public static function scan(string $file, array $words, int $max = self::MAX_RESULTS): ?array
+    {
+        $h = @fopen($file, 'r');
+        if (!$h) {
+            return null;
         }
         $ascii = !preg_match('/[\x80-\xff]/', implode('', $words));
         $matches = [];

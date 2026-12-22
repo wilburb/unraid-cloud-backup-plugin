@@ -398,6 +398,27 @@ Static help with copy-paste commands:
     passwords themselves are never command arguments. Replies never repeat the key or passwords.
   - Buckets, lifecycle rules, and IAM stay outside the plugin; the form links to `terraform/`.
   - UNVERIFIED on a real server: the form itself (the test suite covers it with a fake bucket).
+- `UCB.CloudOnly.page`, "Cloud Only" (`include/Orphans.php`, `scripts/orphans.php`): files that are in
+  the cloud but no longer on the server. Read-only: it shows them and what they cost, and changes
+  nothing in the cloud or on the server.
+  - It works from the held file list of a remote (the one search uses, `index-<remote>.tsv`), so the
+    list must be made first, with the same cost confirmation. A list asked for on this tab is
+    compared as soon as it is ready.
+  - Comparing runs in the background and looks up every listed path under the share root. It asks
+    nothing of the cloud but wakes the disks, so it starts only after a confirmation. Paths under
+    `_packed/` are skipped (a packed archive has no file of the same name), as are paths with `.` or
+    `..` parts.
+  - Refused while the array is stopped. The array state is checked again at the end, and if it has
+    stopped the result is thrown away, because every file would look removed.
+  - Result in RAM: `orphans-<remote>.tsv` (the lines of the list that were not found) and
+    `orphans.json` (counts and bytes per share, and whether the share's folder is gone altogether).
+    Monthly cost is storage at the plan's class (`UcbEstimate::classCosts`). The page shows at most
+    200 files at a time, with a filter by name.
+  - The upload date of a file is not known here (the list holds the file's changed time), so the
+    page does not say when a file's minimum storage time ends.
+  - Marking files for removal by a bucket lifecycle rule is a possible follow-up; it is NOT built.
+    The plugin still has no code path that deletes or changes anything in the cloud.
+  - UNVERIFIED on a real server.
 
 ---
 
@@ -429,6 +450,7 @@ unraid-cloud-backup-plugin/
 │       ├── UCB.Shares.page
 │       ├── UCB.Schedule.page
 │       ├── UCB.History.page
+│       ├── UCB.CloudOnly.page
 │       ├── UCB.Help.page
 │       ├── include/
 │       │   ├── Config.php        ← read/write cfg files, defaults

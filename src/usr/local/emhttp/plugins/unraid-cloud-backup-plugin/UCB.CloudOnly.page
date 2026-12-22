@@ -1,0 +1,63 @@
+Menu="UCB:6"
+Title="Cloud Only"
+Tag="cloud"
+Markdown="false"
+---
+<?php
+$ucb_dir = '/usr/local/emhttp/plugins/unraid-cloud-backup-plugin';
+$ucb_url = '/plugins/unraid-cloud-backup-plugin';
+?>
+<link rel="stylesheet" href="<?= $ucb_url ?>/ucb.css?v=<?= @filemtime("$ucb_dir/ucb.css") ?>">
+<script src="<?= $ucb_url ?>/ucb.js?v=<?= @filemtime("$ucb_dir/ucb.js") ?>"></script>
+
+<div class="ucb" id="ucb-orphans">
+  <p class="ucb-note">
+    Files that are in the cloud but no longer on the server: deleted, renamed, or moved since they were
+    uploaded. The plugin never removes anything from the cloud, so these stay there and keep costing storage
+    until you remove them yourself. This page only shows them. It changes nothing in the cloud or on the server.
+  </p>
+
+  <div class="ucb-bar">
+    <select id="ucb-or-remote"></select>
+    <input type="button" id="ucb-or-list" value="List files">
+    <input type="button" id="ucb-or-compare" value="Compare with the server">
+  </div>
+  <div class="ucb-bar"><span class="ucb-msg" id="ucb-or-msg"></span></div>
+  <p class="ucb-note" id="ucb-or-status"></p>
+
+  <table id="ucb-or-shares" style="display:none">
+    <thead><tr><th>Share</th><th>Files</th><th>Size</th><th>Per month</th><th></th></tr></thead>
+    <tbody></tbody>
+    <tfoot></tfoot>
+  </table>
+
+  <div id="ucb-or-files" style="display:none">
+    <h3>The files</h3>
+    <div class="ucb-bar">
+      <input type="text" id="ucb-or-q" placeholder="Part of a file or folder name">
+      <input type="button" id="ucb-or-show" value="Show">
+      <span class="ucb-msg" id="ucb-or-files-msg"></span>
+    </div>
+    <table id="ucb-or-table" class="ucb-left" style="display:none">
+      <thead><tr><th>File</th><th>Size</th><th>Changed</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <ul class="ucb-note">
+    <li>The comparison uses the list of file names made by <b>List files</b> (the same list the Restore tab searches).
+      Making that list costs a little; you are shown an estimate first. Comparing it with the server is free, but
+      it looks up every file, so disks that are spun down will spin up and a large remote can take several minutes.</li>
+    <li>The list is a snapshot. Files uploaded or removed in the cloud after it was made are not reflected until it is refreshed.</li>
+    <li>A file that was renamed or moved on the server shows here under its old name; the new name is uploaded as a new file.</li>
+    <li>Copies made by "Restore as a copy" exist only in the cloud, so they show here too.</li>
+    <li>Archives from packed plans are not compared, since each is a whole folder in one file.</li>
+    <li>On a rolling plan this is expected and needs nothing: the bucket removes old files on its own.</li>
+    <li>"Per month" is storage at the price of the plan's storage class. In an archive class, a file removed from the
+      cloud before the class's minimum storage time is still billed for the rest of that time.</li>
+  </ul>
+</div>
+
+<script>
+$(function () { UCB.initOrphans(); });
+</script>

@@ -55,7 +55,7 @@ window.UCB = window.UCB || (function ($) {
     listeners.forEach(function (fn) { fn(s); });
     clearTimeout(timer);
     if ((s.scanning && s.scanning.running) || (s.run && s.run.running) || (s.footprint && s.footprint.running) ||
-        (s.download && s.download.running) || (s.index && s.index.running)) timer = setTimeout(refresh, 2000);
+        (s.download && s.download.running) || (s.index && s.index.running) || (s.orphans && s.orphans.running)) timer = setTimeout(refresh, 2000);
   }
 
   function refresh() {
@@ -83,6 +83,25 @@ window.UCB = window.UCB || (function ($) {
   function planName(s, id) {
     if (!id) return 'Not backed up';
     return s.plans[id] ? s.plans[id].name : id;
+  }
+
+  // Ask before listing every file name on a remote: show what it will cost. True on a yes.
+  function confirmList(s, remote, why) {
+    const ix = s.index.remotes[remote];
+    let cost;
+    if (ix.objects === null) {
+      cost = 'How many files are on this remote is not known yet, so the cost cannot be estimated. ' +
+        'At this storage class it is about ' + money(ix.per_million) + ' for every million files.';
+    } else {
+      const basis = { list: 'counted when the list was last made', measured: 'counted by the last "Measure now" on the History tab',
+        scan: 'estimated from the last scan of your shares' }[ix.source];
+      cost = 'Estimated cost: ' + (ix.fee < 0.005 ? 'less than one cent' : 'about ' + money(ix.fee)) + ' (' + num(ix.requests) +
+        ' list ' + (ix.requests === 1 ? 'request' : 'requests') + ' for about ' + num(ix.objects) + ' files, ' + basis + ').';
+    }
+    return window.confirm(why + ' needs a list of every file name on "' + remote + '". Fetching that list from the cloud costs money.\n\n' +
+      cost + '\n\nThis is an estimate, not a quote: the provider bills by the number of list requests. ' +
+      'No file contents are read and nothing in the cloud is changed. The list is kept in memory until the server restarts.\n\n' +
+      'List the files now?');
   }
 
   // ---- Estimate tab -------------------------------------------------------
@@ -986,21 +1005,7 @@ window.UCB = window.UCB || (function ($) {
 
     // Ask before listing: show what it will cost, and start only on a yes.
     function askList() {
-      const ix = state.index.remotes[remote];
-      let cost;
-      if (ix.objects === null) {
-        cost = 'How many files are on this remote is not known yet, so the cost cannot be estimated. ' +
-          'At this storage class it is about ' + money(ix.per_million) + ' for every million files.';
-      } else {
-        const basis = { list: 'counted when the list was last made', measured: 'counted by the last "Measure now" on the History tab',
-          scan: 'estimated from the last scan of your shares' }[ix.source];
-        cost = 'Estimated cost: ' + (ix.fee < 0.005 ? 'less than one cent' : 'about ' + money(ix.fee)) + ' (' + num(ix.requests) +
-          ' list ' + (ix.requests === 1 ? 'request' : 'requests') + ' for about ' + num(ix.objects) + ' files, ' + basis + ').';
-      }
-      if (!window.confirm('Searching needs a list of every file name on "' + remote + '". Fetching that list from the cloud costs money.\n\n' +
-        cost + '\n\nThis is an estimate, not a quote: the provider bills by the number of list requests. ' +
-        'No file contents are read and nothing in the cloud is changed. The list is kept in memory until the server restarts.\n\n' +
-        'List the files now?')) return false;
+      if (!confirmList(state, remote, 'Searching')) return false;
       message($searchMsg, '');
       api('index_start', { remote: remote, agreed: '1' }).then(function (r) {
         if (!r.ok) { pendingSearch = false; return message($searchMsg, r.error, true); }
@@ -1106,6 +1111,159 @@ window.UCB = window.UCB || (function ($) {
     });
   }
 
+  // ---- Cloud Only tab -------------------------------------------------------
+
+  function initOrphans() {
+    const $root = $('#ucb-orphans');
+    if (!$root.length || $root.data('ready')) return;
+    $root.data('ready', true);
+
+    const $remote = $('#ucb-or-remote');
+    const $msg = $('#ucb-or-msg');
+    const $status = $('#ucb-or-status');
+    const $listBtn = $('#ucb-or-list');
+    const $cmpBtn = $('#ucb-or-compare');
+    const $shares = $('#ucb-or-shares');
+    const $files = $('#ucb-or-files');
+    const $filesMsg = $('#ucb-or-files-msg');
+    const $table = $('#ucb-or-table');
+    const $q = $('#ucb-or-q');
+    let remote = null;
+    let remoteList = '';
+    let shown = '';
+    let compareNext = false;
+    let wasListing = false;
+
+    function showFiles() {
+      if (!remote) return;
+      message($filesMsg, 'Reading…');
+      $filesMsg.removeClass('ucb-ok');
+      api('orphans', { remote: remote, q: $q.val() }).then(function (r) {
+        if (!r.ok) { $table.hide(); return message($filesMsg, r.error, true); }
+        let rows = '';
+        r.matches.forEach(function (m) {
+          rows += '<tr><td>' + esc(m.path) + '</td><td>' + (size(m.size) || '0') + '</td><td>' + (m.modified ? esc(when(m.modified)) : '') + '</td></tr>';
+        });
+        $table.toggle(r.matches.length > 0).find('tbody').html(rows);
+        message($filesMsg, !r.total ? 'No file name contains that.' :
+          r.total > r.matches.length ? 'Showing the first ' + num(r.matches.length) + ' of ' + num(r.total) + ' files. Type part of a name to narrow it down.' :
+            num(r.total) + (r.total === 1 ? ' file.' : ' files.'));
+        $filesMsg.removeClass('ucb-ok');
+      });
+    }
+
+    function compare() {
+      api('orphans_start', { remote: remote }).then(function (r) {
+        if (!r.ok) return message($msg, r.error, true);
+        message($msg, '');
+        setState(r);
+      });
+    }
+
+    function render(s) {
+      const ix = remote ? s.index.remotes[remote] : null;
+      const or = remote ? s.orphans.remotes[remote] : null;
+      $listBtn.add($cmpBtn).toggle(!!ix);
+      if (!ix || !or) return;
+      const listingThis = s.index.running && s.index.listing === remote;
+      const comparingThis = s.orphans.running && s.orphans.comparing === remote;
+      $listBtn.prop('disabled', s.index.running).val(ix.listed_at ? 'Refresh the list' : 'List files');
+      $cmpBtn.prop('disabled', !ix.listed_at || s.index.running || s.orphans.running || !s.array_started);
+
+      let text = ix.listed_at ? 'File list from ' + when(ix.listed_at) + ': ' + num(ix.count) + ' files.' : 'No file list yet. List the files first.';
+      if (listingThis) text = 'Listing the files on ' + remote + '… This can take several minutes on a large remote.';
+      else if (comparingThis) text = 'Comparing ' + num(ix.count) + ' files with the server…';
+      else if (ix.error) text += ' The last listing failed: ' + ix.error;
+      else if (or.error) text += ' The last comparison failed: ' + or.error;
+      else if (!s.array_started) text += ' The array is not started, so the shares cannot be read.';
+      else if (or.compared_at) {
+        text += ' Compared ' + when(or.compared_at) + ': ' + (or.count
+          ? num(or.count) + ' of ' + num(or.checked) + ' files (' + size(or.bytes) + ', ' + money(or.monthly) + ' a month) are no longer on the server.'
+          : 'all ' + num(or.checked) + ' files are still on the server.');
+        if (or.stale) text += ' The file list has been refreshed since; compare again to bring this up to date.';
+      }
+      $status.text(text).toggleClass('ucb-error', !listingThis && !comparingThis && !!(ix.error || or.error));
+
+      const has = !!or.compared_at && or.count > 0 && !comparingThis;
+      let rows = '';
+      or.shares.forEach(function (sh) {
+        rows += '<tr><td>' + esc(sh.name || '(top of the remote)') + '</td><td>' + num(sh.count) + '</td><td>' + size(sh.bytes) + '</td>' +
+          '<td>' + money(sh.monthly) + '</td><td class="ucb-dim">' + (sh.gone ? 'This share is no longer on the server.' : '') + '</td></tr>';
+      });
+      $shares.toggle(has).find('tbody').html(rows);
+      $shares.find('tfoot').html(or.shares.length > 1
+        ? '<tr><td>Total</td><td>' + num(or.count) + '</td><td>' + size(or.bytes) + '</td><td>' + money(or.monthly) + '</td><td></td></tr>' : '');
+      $files.toggle(has);
+      // Show the files once for each new result.
+      const key = has ? remote + ' ' + or.compared_at : '';
+      if (key !== shown) {
+        shown = key;
+        $table.hide().find('tbody').empty();
+        message($filesMsg, '');
+        if (has) showFiles();
+      }
+    }
+
+    $remote.on('change', function () {
+      remote = $remote.val();
+      compareNext = false;
+      message($msg, '');
+      $q.val('');
+      render(state);
+    });
+
+    $listBtn.on('click', function () {
+      if (!state || !remote || !state.index.remotes[remote] || state.index.running) return;
+      if (!confirmList(state, remote, 'Finding files that are no longer on the server')) return;
+      api('index_start', { remote: remote, agreed: '1' }).then(function (r) {
+        if (!r.ok) return message($msg, r.error, true);
+        message($msg, '');
+        compareNext = true;
+        setState(r);
+      });
+    });
+
+    $cmpBtn.on('click', function () {
+      if (!window.confirm('Comparing looks up every file of the list on the server. Disks that are spun down will spin up, and a large remote can take several minutes. ' +
+        'Nothing is changed, and nothing is asked of the cloud.\n\nCompare now?')) return;
+      compare();
+    });
+
+    $('#ucb-or-show').on('click', showFiles);
+    $q.on('keydown', function (ev) {
+      if (ev.key !== 'Enter') return;
+      ev.preventDefault();
+      showFiles();
+    });
+
+    start(function (s) {
+      const map = {};
+      s.footprint.remotes.forEach(function (r) { map[r.remote] = r.remote + ' (' + r.plans.join(', ') + ')'; });
+      const key = JSON.stringify(map);
+      if (key !== remoteList) {
+        remoteList = key;
+        const names = Object.keys(map);
+        if (!names.length) {
+          remote = null;
+          $remote.hide();
+          $status.text('No plan has a remote yet, so there is nothing to compare.');
+        } else {
+          if (names.indexOf(remote) === -1) remote = names[0];
+          $remote.show().html(options(map, remote));
+        }
+      }
+      // A list that was asked for here is compared as soon as it is ready.
+      const listingThis = s.index.running && s.index.listing === remote;
+      if (compareNext && !listingThis && (wasListing || !s.index.running)) {
+        compareNext = false;
+        if (remote && s.index.remotes[remote] && s.index.remotes[remote].listed_at && !s.index.remotes[remote].error &&
+            s.array_started && !s.orphans.running) compare();
+      }
+      wasListing = listingThis;
+      render(s);
+    });
+  }
+
   // ---- Restore and Help tab -------------------------------------------------
 
   function initHelp() {
@@ -1138,5 +1296,5 @@ window.UCB = window.UCB || (function ($) {
     });
   }
 
-  return { initEstimate: initEstimate, initShares: initShares, initRun: initRun, initHistory: initHistory, initRestore: initRestore, initHelp: initHelp, refresh: refresh };
+  return { initEstimate: initEstimate, initShares: initShares, initRun: initRun, initHistory: initHistory, initRestore: initRestore, initOrphans: initOrphans, initHelp: initHelp, refresh: refresh };
 })(jQuery);

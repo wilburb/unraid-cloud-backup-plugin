@@ -17,6 +17,8 @@
         support="https://github.com/&github;/issues">
 
 <CHANGES>
+###Unreleased
+- New Cloud Only tab: lists the files that are in the cloud but no longer on the server, with their size and monthly cost per share. It only shows them; nothing in the cloud or on the server is changed.
 ###2026.12.09a
 - A share that has been removed from the server no longer shows on the Estimate and Shares and Plans tabs. Its saved plan is forgotten the next time the shares are saved. Nothing in the cloud is touched.
 ###2026.12.09
